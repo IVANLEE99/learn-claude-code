@@ -1,13 +1,34 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.112.0
+version: 3.113.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.112.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.113.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.113.0 核心改进（2026-11-29 1129 期实跑：视频号 4:3 分享卡 15 次才持久化 / capture 首读 null 是时序，坑 564-565）**
+>
+> 1129 期：daily **322 帖** → 17/17 stage done → 五平台 verified
+> （公众号 `100002290` / 知乎 `2110168771746854152` / B站 `4187575` /
+> 抖音 `v0300fg10000dc5gb8fog65rsagkmlo0` / 视频号 `export/UzFfBgAAxKOBNGVNJTjtkszT4DCauW3VWG0tKYiL8-6a82WnYg`）。
+> 四平台 00:54 前完成；视频号 4:3 卡从 00:54 打到 02:03，**15 次尝试**才落盘。
+>
+> ① **坑 564：视频号 4:3 卡要等「预览图生成中」消失、且弹窗同时有可见「取消+确认」后再操作；确认要连点两次。**
+> 失败形态全是 `modal visible 0` / `uploaded False` / `confirms []`——点得太早，弹窗还没渲染。
+> 成功脚本（`channels_horizon15`）的三段判据：① `预览图生成中` 文案消失（最多等 150s）；②
+> 用 `.horizon-cover-wrap .edit-btn` 的**坐标 `mouse.click`**（`locator.click`/hover 会被
+> `.horizon-mask-layer` 拦截 pointer events，永远 retry）；③ 弹窗按「同时存在可见的 `取消` 与
+> `确认` 文本节点」判定，上传后**对最后一个「确认」连点两次**（实测 `confirms ['确认','确认']`），
+> 再点「保存草稿」。落库判据：重开后 `horizon-img-wrap img` 为 720×540 或 1440×1080。
+>
+> ② **坑 565：capture 重开后的第一次回读会拿到 `horizon_card_size=null` / `topic_chips=[]`，这是时序不是未持久化。**
+> 4:3 图解码与话题 chip 渲染都晚于表单挂载；直接写 capture 会让硬门禁 `Refusal(3)`。
+> **修法**：在 capture 里轮询最多 25 秒，直到 `horizon naturalWidth>100` 且 chips 非空再落盘；
+> 1129 期加轮询后一次通过（`horizon_card_size=[720,540]`，`topic_chips` 7 个）。
+> **不要因为首读 null 就重传封面或重建草稿。**
+>
 > **🔴 v3.112.0 核心改进（2026-11-28 1128 期实跑：知乎缺图假绿 / 视频号 4:3 分享卡与话题 / finish 租约，坑 560-563）**
 >
 > 1128 期：daily **566 帖** → 17/17 stage done → 五平台 verified
@@ -8026,6 +8047,57 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.113.0 (2026-11-29) — 1129 期实跑：视频号 4:3 分享卡 15 次才成功 / capture 首读 null（坑 564-565）
+
+**实测数据（DATE=2026-11-29）**
+- daily **322 帖** → 报告/PDF → 7 场景 content → 双封面 → 成片 → 五平台草稿全部 verified
+- 公众号 `100002290` / 知乎 `2110168771746854152` / B站 `4187575` /
+  抖音 `v0300fg10000dc5gb8fog65rsagkmlo0` / 视频号 `export/UzFfBgAAxKOBNGVNJTjtkszT4DCauW3VWG0tKYiL8-6a82WnYg`
+- 时间线：触发 22:35 → daily 23:19 → 报告/PDF 23:28 → publish 23:54 → 四平台 00:54 →
+  视频号 4:3 卡 02:03 落盘 → 02:20:53 DONE
+- 本期新增硬门禁全部生效：知乎 `body_img_blocks`、视频号 `horizon_card_size` / `topic_chips`；
+  无一条因新门禁误伤已完成内容
+
+#### 坑 564：视频号 4:3 分享卡的三段式判据（1129 期连试 15 次才成功）
+
+- **症状**：`hz1…hz15` 十五份探针，`horizon after` 长期停在 `{"w":720,"h":405}`；
+  失败形态三种：`visible dialogs 0`（弹窗没开）、`uploaded False`（input 没挂上）、
+  `confirms []`（找不到可见「确认」）。成功那次的 `confirms ["确认","确认"]`。
+- **根因**：
+  ① 竖版封面上传后平台会异步生成「预览图」，期间点分享卡编辑按钮，弹窗不渲染；
+  ② `.horizon-mask-layer` 覆盖层会拦截 pointer events（Playwright 日志里是
+     `subtree intercepts pointer events` + 反复 `retrying hover action`），`locator.click()`
+     永远等不到 actionable；
+  ③ 弹窗的确认按钮不是固定 DOM 顺序，按 class 找会拿到隐藏元素。
+- **修法（成功脚本 `channels_horizon15` 的可复用顺序）**：
+  1. 重开草稿 → 等表单挂载（shadowRoot 内有 input/button/contenteditable）；
+  2. 轮询「预览图生成中」文案直到消失（上限 150s，每 15s 打日志）；
+  3. `sr.querySelector('.horizon-cover-wrap .edit-btn')` 取 rect，
+     用 `page.mouse.move(x,y)` + `page.mouse.click(x,y)` 坐标点击，**不要用 locator.click**；
+  4. 等 2.5s，用「同时存在可见 `取消` 与可见 `确认`」判弹窗出现（扫 `wujie-app.shadowRoot`
+     和 `document.body` 两个 root）；
+  5. `wujie-app input[type=file][accept*="image"]` 的 **last** 元素 `set_input_files(horizontal-4-3.png)`；
+  6. 等 4.5s，对最后一个可见「确认」点击，间隔 1.6s，**连点两次**；
+  7. 点可见的「保存草稿」按钮，等 6s，关页重开，读 `.horizon-img-wrap img` 的
+     `naturalWidth/naturalHeight`，720×540 或 1440×1080 才算持久化。
+- **留证**：把 `{card:{w,h}, modal:bool, confirms:[...]}` 写入 `evidence/channels-horizon.json`；
+  1129 成功值为 `{"card":{"w":720,"h":540},"modal":true,"confirms":["确认","确认"]}`。
+
+#### 坑 565：capture 首读 `horizon_card_size` / `topic_chips` 为 null 是时序，不是未持久化
+
+- **症状**：4:3 卡已确认落盘（`channels-horizon.json` = 720×540），但重开草稿后立刻写 capture，
+  `horizon_card_size=null`、`topic_chips=[]`，被控制器 `Refusal(3)` 拒绝。
+- **根因**：重开草稿后表单先挂载，图片解码和话题 chip 渲染都晚一步；单次 `evaluate` 读不到。
+- **修法**：capture 里轮询最多 25 次（1s/次），直到 `horizon.w>100` 且 `chips` 非空；
+  然后写 `horizon_card_size` / `topic_chips`。1129 期加轮询后一次通过。
+- **注意**：轮询超时仍为空才允许写 `nonpersistent_fields` 披露，不能提前判失败去重传封面。
+
+#### 正例固化：视频号话题由平台自动解析，不要点 `#话题`
+
+1129 期 `topic_chips` 回读 7 个：`#今日羊报AI` `#AI日报` `#出口管制` `#Blackwell` `#华为HBM`
+`#Claude` `#开源`。用 `execCommand('insertText', false, 原文)` 整体还原描述后，平台按 `#` 自动解析；
+**不要在有选区时点 `#话题`**（会把整句包成一个 chip）。视频号上限远宽于知乎的 3 个。
 
 ### v3.112.0 (2026-11-28) — 1128 期实跑：知乎缺图假绿 / 视频号 4:3 分享卡与话题 / finish 租约（坑 560-563）
 

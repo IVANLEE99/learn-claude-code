@@ -1,13 +1,27 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.23.0
+version: 16.24.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.23.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.24.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.24.0 核心改进（2026-11-29 1129 期实跑：队列骤降 ≠ 欠抓的复核口径）**
+>
+> 1129 期：Source A **2216** / Source B **611** → 合并 2769 → ID 去重 2703 →
+> 标题去重 1484 → 公益/交易过滤 1356 → **32h 窗口 370（too_old=986）** → daily **322**
+> （322 全部含正文，0 永久缺失，二次过滤剔除 48）。370 是近期最低（前几期 631–708），
+> 但 **不是欠抓**：差额全部由 `too_old=986` 解释。
+>
+> ① **队列骤降的复核口径**：先看 build-queue 日志的
+> `Merged unique / After ID dedup / After title dedup / After gongyi / 32h window` 五行。
+> 只要 `too_old` 能解释「过滤后 − 队列」的差额、`no_created=0 parse_fail=0 future=0`、
+> 后续 `BODY COVERAGE valid/q` 打满，就是安静日。真正要报警的是：Source A 行数 <1500、
+> 窗口内源计数远大于 `too_old` 可解释量、或 coverage 长期打不满且无永久缺失清单。
+> **不要因为队列小就重抓或改窗口。**
+>
 > **🔴 v16.23.0 核心改进（2026-11-28 1128 期实跑：多个永久缺失 ID 与 6 条证据，坑 559）**
 >
 > 1128 期：Source A **2215** / Source B **603** → 队列 **631** → daily **566**
@@ -2064,6 +2078,26 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.24.0 (2026-11-29) — 1129 期实跑：队列 370 的构成复核（安静日 ≠ 欠抓）
+
+**实测数据（DATE=2026-11-29）**
+- Source A **2216** / Source B **611** → 合并 2769 → ID 去重 2703 → 标题去重 1484（丢 1219）→
+  公益/交易过滤 1356（删 128）→ **32h 窗口 370（too_old=986）** → daily **322**（322 全含正文，0 永久缺失）
+- 抓取 22:35 → 23:19（约 44 分钟，19 批次）；17/17 stage；02:20:53 DONE
+- 五平台草稿全部 verified；下游耗时集中在视频号 4:3 分享卡（见 ai-news-factory 坑 564-565）
+
+#### 正例固化：队列骤降的复核口径
+
+- **现象**：1129 队列 370，比 1128 的 631、1127 的 708 低约 45%，第一反应容易误判成 Source A 欠抓。
+- **复核**：读 `data/logs/<issue>-crawl.log` 里 build-queue 的五行诊断：
+  `Merged unique 2769 → After ID dedup 2703 → After title dedup 1484 → After gongyi 1356 → 32h window 370 (too_old=986)`。
+  `1356 − 370 = 986`，与 `too_old` 完全一致，说明差额全部是超出 32h 窗口的旧帖。
+- **判据**：`no_created=0`、`parse_fail=0`、`future=0`、`BODY COVERAGE valid/q=100%` 同时成立 ⇒ 安静日。
+- **真正欠抓的形态**：Source A 行数 <1500（`MIN_ROWS` 直接拒绝）、窗口内源计数远大于
+  `too_old` 能解释的量、或 coverage 长期 <100% 且没有永久缺失清单。
+- **操作**：队列小不触发重抓、不改窗口、不扩批；按正常节拍抓完即可。1129 期 370 帖 44 分钟抓完，
+  下游 02:20 全绿。
 
 ### v16.23.0 (2026-11-28) — 1128 期实跑：多个永久缺失 ID 与 6 条证据（坑 559）
 
