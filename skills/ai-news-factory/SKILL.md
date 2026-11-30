@@ -1,12 +1,44 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.114.0
+version: 3.115.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.114.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.115.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.115.0 核心改进（2026-11-30 1130 期实跑：视频封面被正文图计数污染 / 4:3 卡一次过 / 干净退出 4 连，坑 577-580）**
+>
+> 1130 期：daily **313 帖** → 报告/PDF → 7 场景 content → 双封面 → 成片
+> **111.92s / 6.43 MB / 1920×1080**（锚点 `lights_off_software_factory` 实测 **0.7877**）→
+> 五平台草稿全部 verified（公众号 `100002313` / 知乎 `2110533317795770606` / B站 `4192274` /
+> 抖音 `v0200fg10000dc65phnog65qcum5qb9g` / 视频号 `export/UzFfBgAAxN2A…`）。
+> 17/17 stage done，01:31:15 DONE；视频号 4:3 卡按坑 564 三段式**一次过**（700→720×540）。
+>
+> ① **坑 577：知乎正文图计数会被「视频卡片封面」污染，`body_img_blocks` 必须排除 `.Editable-video` 内的 img。**
+> 1130 回读首次得 `body_img_blocks=8`、`https=9`（scenes=7），比预期各多 1：正文里内嵌的成片卡片
+> `.Editable-video` 自带 poster `<img>`，被算进正文图。**修法**：
+> `Array.from(pm.querySelectorAll('img')).filter(i => !i.closest('.Editable-video'))`，再断言
+> `total == len(scenes)`、`https == len(scenes)+1`（+1 是封面）。**判据陷阱**：`https != 预期` 时不要先怀疑丢图，
+> 先分清「多算的 poster」和「真丢的块」；本例修完即 7 图 / https=8，无需重传。
+>
+> ② **坑 578：4:3 分享卡「确认」实测只需点 1 次即可落盘，但判据必须是重开回读而不是点击次数。**
+> 1130 `confirms ['确认']`（坑 564 的 1129 是两次），保存后重开 `horizon-img-wrap` = 720×540，一次成功。
+> **纪律**：脚本保持「向上限 10 次、拿到第一个可见确认就点」的容错结构，落库只认重开回读的
+> `horizon_card_size` 4:3；不要为了凑「两次」硬点，也不要因只点到一次就判失败重传。
+>
+> ③ **坑 579：worker 上传阶段连续 4 次干净退出是正常的会话轮换，不是崩溃也不是空转。**
+> 1130 四段 stream：00:52（last_exit=0，upload_mp done）→ 01:02（upload_zhihu）→
+> 01:22（upload_bilibili + upload_douyin）→ 01:32 finish。每段都是 `subtype=success, is_error=false`，
+> 调度器按 `next_retry_epoch` 退避 ~180 秒后自动 `--resume` 同一 session 续跑。
+> **判据**：`last_exit==0` + 磁盘有新 stage 产物 + `job.lease` 未泄漏 ⇒ 正常轮换，等下一个 tick；
+> 只有「退出且 stage 未变且 evidence 无新文件」才按坑 520 的 spin 处理。
+>
+> ④ **坑 580：视频号 `preflight drafts` 去重必须在保存前跑，`identical` 只认本期标题。**
+> 1130 `preflight drafts 1 identical 0` 通过后才保存；若把「本期已有一份」判成 identical，会得到
+> `identical channels draft already exists; refusing duplicate save` 而整条链路卡死。
+> 判据用「本期短标题 + 本期日期」双键，不要只用「草稿箱非空」。
 
 > **🔴 v3.114.0 核心改进（2026-11-29 W47 周报实跑：抖音合集方头括号 / 一次性令牌 / 周报 date 字段 / 知乎懒加载，坑 569-573）**
 >
@@ -8082,6 +8114,61 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 
 ## 更新日志
 
+### v3.115.0 (2026-11-30) — 1130 期实跑：视频封面污染正文图计数 / 4:3 卡一次过 / 干净退出 4 连（坑 577-580）
+
+**实测数据（DATE=2026-11-30）**
+- daily **313 帖** → 报告/PDF → 7 场景 content → 双封面 → 成片
+  **111.92s / 6.43 MB / 1920×1080**，锚点 `lights_off_software_factory` 实测 **0.7877**（88.155s / 111.939s）
+- 公众号 `100002313` / 知乎 `2110533317795770606` / B站 `4192274` /
+  抖音 `v0200fg10000dc65phnog65qcum5qb9g` / 视频号 `export/UzFfBgAAxN2AMGgJVlDvkszT4DCapLepK_nritw2TciTjX6qgg`
+- 时间线：22:35 触发 → 23:11 抓取收口 → 23:26 PDF → 23:53 成片 → 00:28 公众号 → 00:50 知乎 →
+  01:10 B站 → 01:16 抖音 → 01:21 视频号草稿 → 01:29 4:3 卡 → 01:31:15 DONE
+- worker 4 段会话轮换（00:52 / 01:02 / 01:22 / 01:32），全部 `subtype=success, is_error=false`
+
+#### 坑 577：知乎正文图计数会被内嵌视频卡片的 poster `<img>` 污染
+
+- **症状**：`scenes=7`，回读 `body_img_blocks=8`、`https=9`，而预期是 7 / 8；
+  脚本 `assert body_https == N_IMGS` 直接抛 `AssertionError: ('body https image count != article images', 8, 7, …)`。
+- **根因**：正文第一块是内置成片卡片 `.Editable-video`，自带 poster `<img>`（封面图），
+  `pm.querySelectorAll('img')` 把它算进正文图；`https` 又额外 +1 封面，于是各多 1。
+- **修法**：
+  ```js
+  const imgs = Array.from(pm.querySelectorAll('img'))
+                    .filter(i => !i.closest('.Editable-video'));
+  ```
+  再断言 `imgs.length == len(scenes)`、`https == len(scenes)+1`。
+- **判据顺序**：`https != 预期` 时先分清「多算的 poster」与「真丢的块」；本例修完即 7 图 / https=8，
+  一次重开回读通过，**没有重传任何图片、也没有重建草稿**。
+- **留证**：第二次 `zhihu-capture2.log` 的 `ZHIHU_CAPTURE` 里 `body_img_blocks=7`、
+  `body_img_natural_widths=[1440×7]`；第一次的失败 capture 与 traceback 保留在 `1130-zhihu-capture.log`。
+
+#### 坑 578：4:3 分享卡点 1 次「确认」即可落盘，判据只认重开回读
+
+- **实测**：`channels-horizon.json` = `{"card":{"w":720,"h":540},"modal":true,"confirms":["确认"]}`。
+  坑 564（1129）记录的是连点两次；1130 只点到一次就保存，重开回读仍是 720×540，一次成功。
+- **纪律**：脚本保持「向上限 10 次、拿到第一个可见确认就点」的容错结构，
+  **不要为了凑「两次」硬点**（多余点击可能关掉弹窗或触发二次上传）；
+  也不要因为 `confirms` 只有 1 条就判失败重传——落库只认重开回读的 `horizon_card_size` 是否 4:3。
+- **三段式仍然必须全做**：等「预览图生成中」消失（1130 实测 10s）→ 坐标 `mouse.click` 打开编辑 →
+  弹窗同时存在可见「取消 + 确认」才操作。
+
+#### 坑 579：worker 上传阶段连续 4 次干净退出是正常轮换
+
+- **现象**：`1130-worker-1..4` 四段 stream，`last_exit=0`、`subtype=success`、`is_error=false`；
+  调度器每次按 `next_retry_epoch` 退避 ~180 秒后 `--resume` 同一 session 续跑，最终 17/17 stage done。
+- **判据**：`last_exit==0` + 磁盘出现新 stage 产物（`evidence/upload_*.json` mtime 前移）+ `job.lease` 未泄漏
+  ⇒ 正常轮换，等下一个 tick，**不要起第二个 worker、不要清 session_id**。
+- **反例**：只有「退出且 stage 未变且 `evidence/` 无新文件」才按坑 520 的 spin 处理（清零 `next_retry_epoch` 再 tick，
+  连续两轮无产物升级人工）。
+
+#### 坑 580：视频号 `preflight drafts` 去重必须在保存前跑
+
+- **实测**：`preflight drafts 1 identical 0` 通过后才保存；`identical` 只匹配「本期短标题 + 本期日期」双键。
+- **风险**：把「本期已有一份」误判成 identical 会得到
+  `identical channels draft already exists; refusing duplicate save`，整条链路卡死且没有新草稿。
+- **纪律**：去重键用本期短标题（`今日羊报AI <M月D日>`）与本期日期；草稿箱非空本身不是重复证据。
+  重试上传前先跑这条 preflight，命中 duplicate 时改为「回读已有草稿」而不是再存一份。
+
 ### v3.114.0 (2026-11-29) — W47 周报实跑：抖音合集方头括号 / 一次性令牌 / 周报 date 字段 / 知乎懒加载（坑 569-573）
 
 **实测数据（W47：2026-11-23 ~ 2026-11-29）**
@@ -8143,11 +8230,15 @@ W47 实测 5 张图（4 正文 + 1 封面）滚动后均为 1440×810。
   4. 等 2.5s，用「同时存在可见 `取消` 与可见 `确认`」判弹窗出现（扫 `wujie-app.shadowRoot`
      和 `document.body` 两个 root）；
   5. `wujie-app input[type=file][accept*="image"]` 的 **last** 元素 `set_input_files(horizontal-4-3.png)`；
-  6. 等 4.5s，对最后一个可见「确认」点击，间隔 1.6s，**连点两次**；
+  6. 等 4.5s，对最后一个可见「确认」点击，间隔 1.6s，**最多连点两次**；
+     （1130 实测点 1 次即可落盘，见坑 578——上限两次是为了覆盖 1129 那种第一次没命中的情况，
+     不要因为 `confirms` 只有 1 条就判失败重传）
   7. 点可见的「保存草稿」按钮，等 6s，关页重开，读 `.horizon-img-wrap img` 的
      `naturalWidth/naturalHeight`，720×540 或 1440×1080 才算持久化。
 - **留证**：把 `{card:{w,h}, modal:bool, confirms:[...]}` 写入 `evidence/channels-horizon.json`；
-  1129 成功值为 `{"card":{"w":720,"h":540},"modal":true,"confirms":["确认","确认"]}`。
+  1129 成功值为 `{"card":{"w":720,"h":540},"modal":true,"confirms":["确认","确认"]}`，
+  1130 一次过为 `{"card":{"w":720,"h":540},"modal":true,"confirms":["确认"]}`。
+- **判据只看 card**：`confirms` 的长度不是成功条件，`card` 4:3 才是（坑 578）。
 
 #### 坑 565：capture 首读 `horizon_card_size` / `topic_chips` 为 null 是时序，不是未持久化
 
@@ -8186,6 +8277,9 @@ W47 实测 5 张图（4 正文 + 1 封面）滚动后均为 1440×810。
   上传 `zhihu-images/sceneN.jpg`」定点补，不重建草稿、不重传其他图。
 - **留证**：原 capture 保持字节不变（已 hash-pin）；补图写独立 `zhihu-image-repair-<issue>.json`，
   记录 before/after、图片块数、naturalWidth、截图 sha256。
+- **另一面（1130 期，坑 577）**：正文图计数也可能**偏多**——内嵌成片卡片 `.Editable-video` 的
+  poster `<img>` 会被 `pm.querySelectorAll('img')` 算进来。统计正文图时先
+  `filter(i => !i.closest('.Editable-video'))`，否则 `body_img_blocks = scenes+1` 会让硬门禁拒收。
 
 #### 坑 561：视频号 4:3 分享卡片是独立槽，竖版 3:4 上传不会顺带覆盖它
 

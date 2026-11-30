@@ -1,12 +1,37 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.25.0
+version: 16.26.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.25.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.26.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.26.0 核心改进（2026-11-30 1130 期实跑：二次过滤差集复核 / Cloudflare 连挑 6 轮 / CAP 2216 是截断位，坑 574-576）**
+>
+> 1130 期：Source A **2216** / Source B **601** → 合并 2768 → ID 去重 2705 →
+> 标题去重 1575（丢 1130）→ 公益/交易 1441（删 134）→ **32h 窗口 343（too_old=1098）** →
+> daily **313**（313 全含正文，0 error、0 永久缺失，二次过滤剔除 30）。23 批，22:35 触发 → 23:11 收口。
+>
+> ① **坑 574：二次过滤剔除数必须能从磁盘复算——`coverage.excluded_ids` 要落盘且等于「队列 − daily」。**
+> 1130 报告写「剔除 30 条后有效 313 帖」，实测 `len(crawl_queue.posts)=343`、`len(daily.posts)=313`、
+> `coverage.excluded_ids` 长度 30 且与差集**逐 ID 相等**（`set(excluded_ids) == queue_ids - daily_ids`）。
+> **判据**：日报帖数 < 队列数本身不是欠抓，必须能用 `excluded_ids` 复算出每一个被剔除的 ID；
+> 报告正文的剔除数与 `excluded_ids` 长度不一致、或该字段缺失，一律按证据不完整处理，不要只写「二次过滤」四个字。
+>
+> ② **坑 575：Cloudflare 中文挑战页可能连续 6 轮「请稍候…」才放行，别在第 3 轮就判死。**
+> 1130 抓取开头 `[cf] still challenged (请稍候…), attempt 1..6` 之后紧接 `scroll 1: 60 rows`，
+> 全程无人干预。坑 501 的 12×10s=120s 上限仍然有效；**判据是「`[cf]` 行还在推进且未超过 12 轮」，
+> 不是连续失败次数**。看到 3–6 轮挑战就重启浏览器或落 `login_required`，只会把一次正常的 60 秒等待
+> 变成重抓。
+>
+> ③ **坑 576：`recent-window cap reached at 2216 rows` 是 CAP 截断位，不是板块真实规模。**
+> 1123–1130 连续 8 期 Source A 落在 2215–2220，全部由 `count >= 2200 && i >= 20` 早退产生
+> （每屏 +30 行，所以停在 2216/2217 而非整 2200）。**复核口径**：Source A 出现该日志行即视为达标，
+> 不要拿 2216 与历史 2215/2220 的微小差异去判断「今天多抓/少抓了」；真正要报警的是
+> **没有这行日志却停在 <1500 的 plateau**（坑 496 / `MIN_ROWS = {a:1500, b:200}`）。
+> 同时记住 CAP 只保证「32h 窗口所需行数 ×2」的安全余量，窗口完整性仍要由 created 反算（坑 503）。
 
 > **🔴 v16.25.0 核心改进（2026-11-29 W47 周报实跑：周聚合口径 / Claude 关键词 / 浏览数核对，坑 566-568）**
 >
@@ -2102,6 +2127,41 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.26.0 (2026-11-30) — 1130 期实跑：二次过滤差集复核 / Cloudflare 连挑 6 轮 / CAP 2216 是截断位（坑 574-576）
+
+**实测数据（DATE=2026-11-30）**
+- Source A **2216** / Source B **601** → 合并 2768 → ID 去重 2705 → 标题去重 1575（丢 1130）→
+  公益/交易 1441（删 134）→ 32h 窗口 **343（too_old=1098、no_created=0、parse_fail=0）** → daily **313**
+- 313 全部含正文；`BODY COVERAGE 343/343 errors=0 permanent_gone=0 missing=0`；二次过滤剔除 **30**
+- 23 个批次；22:35:05 触发 → 23:11 抓取收口；报告 md 13.7 KB / press 5.6 KB / PDF 784 KB（4 页 5664 字）
+- 全程 0 永久缺失、0 retry 文件；worker 在下游阶段 4 次干净退出均由调度器自动续跑
+
+#### 坑 574：二次过滤剔除数必须能逐 ID 复算
+
+- **现象**：报告写「全队列 343 个 ID 全量逐帖抓取，二次过滤剔除 30 条后有效 313 帖」。
+- **核对**：`data/crawl_queue.json.posts` 343 条、`data/daily/<DATE>.json.posts` 313 条，
+  `daily.coverage.excluded_ids` 恰好 30 条，且 `set(excluded_ids) == queue_ids - daily_ids` 成立。
+- **纪律**：日报帖数低于队列数时，必须能从 `excluded_ids` 复算出每一个被剔除的 ID 和理由；
+  缺字段或数字对不上，按证据不完整处理，不要只写「二次过滤」四个字糊过去。
+- **反例**：把 `daily.total / queue.total` 的差额当作二次过滤数（1129 期 370→322 差额 48 里还混着永久缺失）。
+
+#### 坑 575：Cloudflare 中文挑战可连挑 6 轮，判据是「`[cf]` 行仍在推进」
+
+- **现象**：`1130-crawl.log` 开头 `[cf] still challenged (请稍候…), attempt 1` 到 `attempt 6`，
+  第 7 行直接 `scroll 1: 60 rows`，全程无人干预、无重启。
+- **判据**：坑 501 的 12×10s=120s 上限不变；**只要 `[cf]` 行在递增且未到 12 轮就继续等**。
+  连续 3–6 轮挑战就重启浏览器或落 `login_required`，会把一次正常的 ~60 秒等待变成重抓。
+- **补充**：挑战期间 `scroll` 计数完全不动是正常的，不要把它当作「列表为空」触发 `SOURCE zero rows`。
+
+#### 坑 576：`recent-window cap reached at 2216 rows` 是 CAP 截断位，不是板块真实规模
+
+- **现象**：1123–1130 连续 8 期 Source A 落在 2215–2220，日志都带
+  `recent-window cap reached at <n> rows (32h window head)`。
+- **根因**：`count >= 2200 && i >= 20` 早退；每屏 +30 行，所以停在 2216/2217 而非整 2200。
+- **复核口径**：出现该日志行即视为达标，**不要拿 2216 vs 2215 vs 2220 的微小差异判断多抓/少抓**。
+  真正要报警的是「没有这行日志却停在 <1500 的 plateau」（坑 496，`MIN_ROWS = {a:1500, b:200}`）。
+- **提醒**：CAP 只是「32h 窗口所需行数 ×2」的安全余量（坑 476/503），窗口完整性仍由 created 反算。
 
 ### v16.25.0 (2026-11-29) — W47 周报实跑：周聚合口径 / Claude 关键词 / 浏览数核对（坑 566-568）
 
