@@ -1,12 +1,52 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.116.0
+version: 3.117.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.116.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.117.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.117.0 核心改进（2026-12-01 1131 期实跑：视频号会话被服务端拒绝 / 知乎单块补图 / 上传顺序乱序，坑 596-600）**
+>
+> 1131 期：7 场景 / 526 非标点字 → 成片 **111.82s / 7.12 MB / 1920×1080**（atempo 1.011）→
+> 公众号 `100002334` / 知乎 `2110925621677367661` / B站 `4197273` /
+> 抖音 `v0200fg10000dc6s1hfog65rj6bkp7ug` / 视频号 `export/UzFfBgAAxLOB…`。
+>
+> ① **坑 596：视频号「cookie 未过期」不等于会话有效——服务端可以单方面踢掉，四个只读探针全 302 才是权威判据。**
+> 本期 `sessionid` / `wxuin` 到期时间都在 2028 年，但 `/platform`、`/platform/post/create`、
+> `/platform/post/list`、水合同标签进入**四个独立探针全部 302 到 `login.html`**，reload 后仍是二维码页。
+> 这种「本地 cookie 完好、服务端拒绝」的形态**必须落粘性 `login_required`**，
+> 不能因为 cookie 没过期就判「应该还登录着」而反复重试——本期从 02:45 阻塞到 06:23 用户扫码，
+> 期间四平台草稿早已 verified，只有视频号一个 stage 在等，重试没有任何收益。
+> 恢复沿用坑 514：持 `*-state.lock` 清 block → `status=interrupted` → 删 `*-BLOCKED.json` → 一次 tick 续跑。
+>
+> ② **坑 597：知乎单块失败要定点补，不要整篇重传——「删掉失败块 → 段末重新上传」是唯一正确姿势。**
+> 本期 `scene4`（RSA 段落）第一轮上传后是 blob/「上传失败」，其余 6 块正常。
+> 正确处理：在草稿里删掉那一个失败块 → 把光标放到目标段末 → 用同一个
+> `input[type=file][accept*="image/webp"]` 上传 `zhihu-images/scene4.jpg` → 重开回读
+> 得到 `body_img_blocks=7`、7 个 `naturalWidth=1440`。修复证据要**单独写**
+> `zhihu-image-repair-<issue>.json`（含 `repaired_scene`、`symptom`、`action`、修复后计数），
+> **不要覆盖已 hash-pin 的 `zhihu-capture.json`**（覆盖会让 receipt 的 sha256 对不上）。
+>
+> ③ **坑 598：worker 的平台上传顺序不等于 STAGES 顺序，看到「后面的先 done」不要当成漏传。**
+> 1131 实测完成顺序：B站 02:29 → 抖音 02:31 → 公众号 02:37 → 知乎 02:43 → 视频号 06:33，
+> 而 `STAGES` 定义是 `upload_mp → upload_zhihu → upload_bilibili → upload_douyin → upload_channels`。
+> 巡检时曾一度看到 `upload_mp`/`upload_zhihu` 仍 pending 而 B站/抖音已 done，误以为漏传。
+> **判据只看 `evidence/upload_<platform>.json` 是否存在且 `status=verified`**，
+> 不要用 stage 顺序、也不要看 `progress.stage` 的先后。
+>
+> ④ **坑 599：`publish.json` 的 `platform.*.collection` 全为空时，日更可以正常上传，但绝不能沿用「今日羊报」前缀去猜合集。**
+> 1131 五个平台的 `collection`/`column` 都是 `null`，上传脚本因此没有选任何合集——
+> 这在日更是可接受的（视频号回读显示 `album: 今日羊报Al` 是平台默认）。
+> 但坑 587 的教训仍成立：**空字段 ≠ 可以自由匹配**，脚本必须「字段为空就跳过合集步骤」，
+> 而不是退回 `.includes('今日羊报')` —— 月报就是这样被静默塞进日更合集的。
+>
+> ⑤ **坑 600：视频号 AI 标注在重开后必然回落到「选择视频标注」，这不是上传失败，必须写进 `nonpersistent_fields`。**
+> 本期 `channels-upload-note.json` 里 `ai_mark_in_this_view: "Contains AI-generated content"`（保存时设过），
+> 重开 `channels-capture.json` 里变成 `"选择视频标注"`。已按坑 514 写入非持久字段：
+> 「保存前已设定，重开后回到未选，发布前需重设并确认」。**不要因此重传草稿，也不要在 capture 里伪报 PASS。**
 
 > **🔴 v3.116.0 核心改进（2026-12-01 2026-11 月报实跑：月报字数校准 / 派生常量三处 / 合集与验收，坑 585-591）**
 >
@@ -8192,6 +8232,29 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.117.0 (2026-12-01) — 1131 期实跑：视频号会话被服务端拒绝 / 知乎单块补图 / 上传顺序乱序（坑 596-600）
+
+**实测数据（DATE=2026-12-01）**
+- daily 453 帖 → 7 场景 / 526 非标点字 → 成片 **111.82s / 7.12 MB / 1920×1080**（atempo 1.011）
+- 公众号 `100002334` / 知乎 `2110925621677367661` / B站 `4197273` /
+  抖音 `v0200fg10000dc6s1hfog65rj6bkp7ug` / 视频号 `export/UzFfBgAAxLOBKD4jOwjukszT4DCaSSgc3BlwSGkOUCRDsgi7eg`
+- 上传顺序实测：B站 02:29 → 抖音 02:31 → 公众号 02:37 → 知乎 02:43 → 视频号 06:33
+- 视频号 02:45 探测到服务端拒会话 → 粘性 block → 用户 06:2x 扫码 → 06:33 补完
+
+**新坑（v3.117.0）**
+- **坑 596：视频号 cookie 未过期 ≠ 会话有效。** `sessionid`/`wxuin` 到 2028 年，但四个只读探针
+  全 302 到 `login.html` 且 reload 后仍是二维码页 ⇒ 服务端已踢，必须落粘性 `login_required`，
+  不要因为 cookie 未过期就反复重试。恢复走坑 514 持锁清 block。
+- **坑 597：知乎单块失败定点补，不整篇重传。** 删失败块 → 段末光标 → 同 `input[type=file]` 补
+  `sceneN.jpg` → 重开回读；修复写独立 `zhihu-image-repair-<issue>.json`，
+  不覆盖已 hash-pin 的 `zhihu-capture.json`。
+- **坑 598：上传完成顺序 ≠ STAGES 顺序。** 判据只看 `evidence/upload_<platform>.json` 的
+  `status=verified`，不要用 stage 顺序或 `progress.stage` 推断漏传。
+- **坑 599：`collection` 字段为空就跳过合集步骤，不要退回前缀匹配。** 日更可接受无合集；
+  月报正是被 `.includes('今日羊报')` 静默塞进日更合集的（坑 587）。
+- **坑 600：视频号 AI 标注重开必然回落「选择视频标注」。** 写进 `nonpersistent_fields`
+  并在发布前重设，不重传、不伪报 PASS。
 
 ### v3.116.0 (2026-12-01) — 2026-11 月报实跑：月报字数校准 / 派生常量三处 / 合集与验收（坑 585-591）
 
