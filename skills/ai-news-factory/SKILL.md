@@ -1,12 +1,43 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.117.0
+version: 3.118.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.117.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.118.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.118.0 核心改进（2026-12-01 2026-11 月报复核：文章配图标记 / 目录双写 / 封面比例 / 合并号，坑 603-607）**
+>
+> ① **坑 603：公众号/知乎文章必须自带 `![配图](<dir>/sceneN.jpg)` 标记，否则上传脚本解析出 0 节 0 图。**
+> 11 月首版文章只有 `## 小节 + 段落`，`wechat_upload` 的 `parse_article()` 要求「每节恰好 1 个配图标记」，
+> W47 派生的脚本直接 `assert len(SECTIONS) == 6` 失败。**修法**：写文章时按小节顺序插入标记
+> （月报 6 节 → scene2/3/4/5/6/8；知乎 5 节 → scene2/3/4/5），并在生成器里断言
+> `SECTION_MAP == list(range(...))` 覆盖到 `content.scenes` 的真实编号。
+> **判据**：`grep -c '!\[' article.md` 必须等于小节数；不等就不要跑上传。
+>
+> ② **坑 604：`content.json` 要同时存在 `scripts/` 与期目录根两处。**
+> 上传脚本读 `{D}/content.json`（期目录根），脚本生成器写 `scripts/content.json`；
+> 11 月首跑抖音直接 `FileNotFoundError`。**纪律**：生成器写完 `scripts/content.json` 后立即
+> `cp` 一份到期目录根，并在两边都 `assert content['month']` 一致；只在根目录留一份会在重跑脚本时丢。
+>
+> ③ **坑 605：派生上传脚本的 `issue_words` 断言要在「文案定稿后」再跑，不要先跑脚本再补文案。**
+> 11 月抖音/视频号/公众号三处 `issue_words` 缺 `Neon` / `GPT-6.2` / `GLM-5.4` / `ERNIE`，
+> 因为描述是按「趋势」写的、词表是按「事件」列的。**处置顺序**：先补描述里的专名（不是删断言），
+> 再跑 audit；补完必须重新 `grep` 一遍四个平台的 title+description 全覆盖。
+>
+> ④ **坑 606：封面比例以「生成结果实测」为准，不要相信 prompt 里的比例词。**
+> 11 月 rainflow 返回横版 **1448×1086**（4:3，宽高比 1.3333）、竖版 **1086×1448**（3:4，0.75），
+> 与模板写的 1536×1152 / 1152×1536 不同但比例正确。**判据**：只断言宽高比（±0.06），
+> 不断言绝对像素；比例错才走本地 PIL 兜底。封面上「两行大字 + 日期居中 + 水印」三项必须目检一次。
+>
+> ⑤ **坑 607：渲染脚本的锚点场景号是独立常量，换期必查三处。**
+> 月报锚点在**第 7 段**（`anchor_scene=7`），而日报/周报脚本默认写死 `6` 或 `11`；
+> `render_video_*.py` 用 `play.index(content['anchor']['scene'])` 算起始秒，
+> 若 `content.json` 与 `voiceover-texts.json` 的 `anchor_scene` 不一致，成片门禁会误报 0.70–0.80 越界。
+> **纪律**：`gen_script` 写 `content.anchor.scene`、`voiceover.anchor_scene`、渲染脚本注释三处同源，
+> 并在渲染前 `assert content['anchor']['scene'] == vo['anchor_scene']`。
 
 > **🔴 v3.117.0 核心改进（2026-12-01 1131 期实跑：视频号会话被服务端拒绝 / 知乎单块补图 / 上传顺序乱序，坑 596-600）**
 >
@@ -1714,6 +1745,14 @@ W42 实测可用区间：**S1 Hook 20 字；S2–S8 单段 70–95 字；S9 锚�
    12 月固定文案「十二月好。2026 年的最后一个月，我们继续一起看 AI 圈。」
 7. **长任务巡检**：进度写 `news-pipeline/monthly/<月>/.pipeline-state.json` + `RESUME.md`；
    不要用 3 分钟会话 cron 盯长任务（会成批排队打断）。
+8. **上传前五项预检**（逐条 `assert`，任一失败不要起浏览器）：
+   ① `grep -c '!\[' article.md == 小节数`（坑 603）；
+   ② `content.json` 在 `scripts/` 与期目录根同时存在且 `month` 一致（坑 604）；
+   ③ `publish.json` 的 `video` / `cover.*` 是绝对路径且 `os.path.exists`（坑 586）；
+   ④ `platform.<p>.collection` 全部 == 羊报AI月报（坑 587）；
+   ⑤ `issue_words` 在四个平台的 title+description 里全覆盖（坑 605）。
+9. **锚点号一致性**（坑 607）：`assert content['anchor']['scene'] == vo['anchor_scene']`，
+   月报锚点在第 7 段；渲染后用 `video/measurement.json` 的 `measured_ratio` 做最终门禁。
 
 ### 月报封面提示词模板
 
@@ -8232,6 +8271,17 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.118.0 (2026-12-01) — 2026-11 月报复核：配图标记 / content 双写 / issue_words 时机 / 封面比例 / 锚点号（坑 603-607）
+
+**新坑（v3.118.0）**
+- **坑 603：文章必须自带 `![配图](<dir>/sceneN.jpg)` 标记**，每节一个；`grep -c '!\[' == 小节数` 才允许上传。
+  月报 6 节 → scene2/3/4/5/6/8，知乎 5 节 → scene2/3/4/5。
+- **坑 604：`content.json` 同时写 `scripts/` 与期目录根**，上传脚本读根目录，生成器写 scripts/，只留一处必炸。
+- **坑 605：`issue_words` 断言在文案定稿后跑**；缺词要补描述（不是删断言），补完重新全平台 grep 覆盖。
+- **坑 606：封面只断言宽高比（±0.06），不断言绝对像素**；11 月 rainflow 实测 1448×1086 / 1086×1448，比例正确即可。
+- **坑 607：锚点场景号三处同源**（`content.anchor.scene` / `voiceover.anchor_scene` / 渲染脚本），
+  月报在第 7 段，复用日报脚本（6 或 11）会误报占比越界。
 
 ### v3.117.0 (2026-12-01) — 1131 期实跑：视频号会话被服务端拒绝 / 知乎单块补图 / 上传顺序乱序（坑 596-600）
 
