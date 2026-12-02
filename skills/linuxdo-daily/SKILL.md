@@ -1,12 +1,62 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.29.0
+version: 16.30.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.29.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.30.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.30.0 核心改进（2026-12-02 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言，坑 608-610）**
+>
+> 1132 期（DATE=2026-12-02）：Source A **2220** / B **604** → 32h 窗口 → 队列 **513** →
+> daily **477**（513 条全含正文，**0 永久缺失**，二次过滤剔除 36，`excluded_ids` 可逐 ID 复算）。
+> 报告 md 10.8 KB / press 4.8 KB / PDF 689 KB；成片 **105.4 s / 8.24 MB / 1920×1080**，
+> 锚点 75.09 s（ratio **0.7124**）。22:35:05 触发 → 23:20 抓取收口（35 批）→ 02:49:54 DONE；
+> 下游共 **14 段** worker 会话轮换，全部 `last_exit=0` 由调度器自动 resume（坑 579 正常形态）。
+>
+> ① **坑 608：日程/祝福类「硬门禁」只写进 prose 是无效门禁——必须在 CHECKS/AUDIT_ITEMS 里落键。**
+> 1132 期用户明确要求「添加 12 月祝福」，实际落位四处（报告第 5 行、`content.json` scene 1 文本与口播、
+> 公众号正文、知乎正文各 1 次，`_press.md` 零命中），但**控制器完全不校验**：
+> `grep 祝福 data/_scheduler_1132.py` 返回 0，`CHECKS` / `AUDIT_ITEMS` 无对应键，
+> `Validator.validate('audit')` 只看 `DATE in text`、`pass_lines >= 9`、无上期日期、无 `- [ ]`
+> 与九项固定 `AUDIT_ITEMS`。**后果**：worker 漏掉祝福（或逐字抄上期文案）照样能走到 DONE，
+> 「四处落位」全靠自觉。**纪律**：这类一次性要求要么写进 `AUDIT_ITEMS` 并在
+> `Validator.validate('audit'|'articles')` 落实体断言（报告有 / scene1 有 / 两篇正文有 / press 无 /
+> 不得与上期逐字相同），要么就如实说明「本条只有 prose 约束、无机器校验」，不要对外宣称硬门禁。
+> 派生器的 `assert '添加 12 月祝福' in prompts` 只证明**指令存在**，不证明**产物存在**。
+>
+> ② **坑 609：`protected_browser()` 把「命令行解析失败」当成「受保护浏览器」，使卡死回收彻底失效。**
+> `_scheduler.py` 的 `protected_browser()` 开头是 `except ValueError: return True`，
+> 而 worker 命令行 `[CLAUDE, '--print', <整个 prompt>, ...]` 里 prompt 含多个撇号
+> （如 `upload script's in-memory copy`、`page.on('request')`），`ps -axo command=` 回读后
+> `shlex.split()` 必抛 `No closing quotation` ⇒ `protected_browser(worker_command(...)) is True`（**已实测复现**）。
+> 于是 `reclaim()`（1800 s stall 兜底）里的 `not protected_browser(target['command'])` 恒为假，
+> **卡死的 worker 永远杀不掉**；又因为 `run_job` 的 `finally` 在子进程存活时执行 `job.detach()`
+> 保留 flock，之后每次 `tick()` 都返回 `SKIP 'owned job/child still active'`，整条单 worker 流水线死锁。
+> **修法**：解析失败时**不得**判为受保护——按 `argv[0]` 的 basename 与显式子串
+> （`google chrome.app` / `browser_daemon` / `chrome for testing` / `ms-playwright/chromium-`）判定，
+> 且 `reclaim()` 必须始终允许终止 `identity`（claude CLI worker 本身）；
+> 更好的做法是把长 prompt 改走 stdin/`--append-system-prompt` 文件，让 argv 不再内嵌撇号。
+> 回归断言：`assert protected_browser(' '.join(worker_command(...))) is False`。
+> 该缺陷 1131 起就存在（同一批撇号、同一 `protected_browser`），1132 期未触发只是因为**没有 worker 卡死**。
+>
+> ③ **坑 610：死代码里的过时断言会悄悄积累——`_md2typ_*.py` 首行守卫仍在等 `# linux.do`。**
+> `data/_md2typ_1132.py:33` 是 `assert lines[0].startswith('# linux.do')`，
+> 而 1129 起所有报告首行都是 `# AI 技术日报 · YYYY-MM-DD（期号 N）`（1132 期实测首行
+> `# AI 技术日报 · 2026-12-02（期号 1132）`），**一执行就 AssertionError**；
+> 脚本还会把被坑 521 明令清零的来源平台名 `linux.do` 写进 Typst 标题/页眉。
+> 它之所以一直没被发现：**PDF 实际走 `_md2html_*.py`（HTML→Chrome headless）**，
+> 调度器与 prompts 里 `grep _md2typ` **零命中**，而派生器只 `ast.parse` 不执行 ⇒ 语法过、语义死。
+> **纪律**：派生时对「本链路已不用的兄弟脚本」要二选一——要么从 `CORE_FILES`/`JOBS` 移除，
+> 要么把断言改到当前格式并**实际执行一次**；`ast.parse` 只能证明能编译，不能证明能跑。
+> 同类隐患：`data/_add_concepts_*.py` 的 `CANDS` 哨兵同理，若该脚本不在链路里就不要假装它被校验了。
+>
+> ④ **附：坑 575 的轮数口径要以代码为准。** worker prompt 写「Cloudflare 挑战最多六轮 10 秒」，
+> 但 `_crawl_*.mjs` / `_fetch_lists_*.mjs` 实为 `for (let i = 0; i < 12; i++)`（120 s），
+> contract prompts 也写 12 轮。派生出这种数字时**必须断言 prompt 文案与代码常量一致**，
+> 否则 worker 可能在第 7 轮就误判成卡死并重启浏览器——正是坑 575 要防的错。
 
 > **🔴 v16.29.0 核心改进（2026-12-01 2026-11 月报复核：周度口径 / 数据来源三段披露，坑 601-602）**
 >
@@ -2246,6 +2296,32 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.30.0 (2026-12-02) — 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言（坑 608-610）
+
+**实测数据（DATE=2026-12-02）**
+- Source A **2220** / B **604** → 32h 窗口 → 队列 **513** → daily **477**
+  （513 条全含正文、**0 永久缺失**，二次过滤剔除 36，`excluded_ids` 逐 ID 可复算）
+- 报告 md 10.8 KB / press 4.8 KB / PDF 689 KB；成片 105.4 s / 8.24 MB / 1920×1080，锚点 0.7124
+- 22:35:05 触发 → 23:20 抓取收口（**35 批**，`recent-window cap reached at 2220 rows`）
+  → 02:49:54 DONE；下游 **14 段** worker 轮换，全部 `last_exit=0` 自动 resume
+
+**新坑（v16.30.0）**
+- **坑 608：一次性「硬门禁」（祝福/欢迎语/口径要求）只写 prose 等于没门禁。**
+  1132 期 12 月祝福四处落位（报告 / scene1 / 公众号 / 知乎，press 零命中）实际做到了，
+  但 `CHECKS`、`AUDIT_ITEMS`、`Validator` 全都没有对应键；worker 漏写同样能 DONE。
+  要宣称硬门禁就必须落 `AUDIT_ITEMS` 键 + 实体断言（含「不得与上期逐字相同」），否则如实说明无机器校验。
+- **坑 609：`protected_browser()` 把「命令行解析失败」当「受保护浏览器」，卡死回收形同虚设。**
+  worker prompt 含撇号 → `shlex.split` 抛 `No closing quotation` → `except ValueError: return True`
+  → `reclaim()` 永远杀不掉卡死 worker，且 `job.detach()` 保住 flock，之后 tick 恒 `SKIP` ⇒ 永久死锁。
+  修法：解析失败判为**不**受保护，按 argv[0] basename + 显式 browser 子串判定，`reclaim` 始终可杀 `identity`；
+  长 prompt 改走文件/stdin 是更彻底的修法。回归断言 `protected_browser(worker_argv) is False`。
+- **坑 610：链路外的兄弟脚本只 `ast.parse` 不执行，过时断言会静默积累。**
+  `_md2typ_*.py` 首行守卫仍要求 `# linux.do`，而 1129 起报告首行是 `# AI 技术日报 · DATE（期号 N）`，
+  一跑就崩，还会把坑 521 禁的来源名写进 PDF 页眉；PDF 实际走 `_md2html_*`，故从未暴露。
+  派生时对不用的脚本要移除或改断言**并实跑一次**；`ast.parse` 只证明能编译。
+- **附坑 575 口径纠偏**：worker prompt 写「CF 挑战最多六轮」，代码实为 `i < 12`（120 s），
+  派生时必须断言 prompt 文案与代码常量一致。
 
 ### v16.29.0 (2026-12-01) — 2026-11 月报复核：周度口径 / 数据来源三段披露（坑 601-602）
 
