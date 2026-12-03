@@ -1,13 +1,44 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.30.0
+version: 16.31.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.30.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.31.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.31.0 核心改进（2026-12-03 1133 期实跑：压缩边界续跑 / status stdout 纯 JSON / 别名裸探针误报，坑 614-616）**
+>
+> 1133 期（DATE=2026-12-03）：Source A **2219** / B **602** → 32h 窗口 → 队列 **515** →
+> daily **482**（515 条全含正文，**0 永久缺失**，二次过滤剔除 33，`excluded_ids` 逐 ID 可复算）。
+> 报告 md 10.8 KB / press 4.4 KB / PDF 686 KB；成片 **100.2 s / 8.01 MB / 1920×1080**，
+> 锚点 75.589 s（ratio **0.7542**）。22:35 触发 → 00:25 daily 落盘 → **12:05:12 DONE**；
+> 下游共 **12 段** worker 会话轮换。视频号 08:27 四探针全 302 落粘性 `login_required`，
+> 用户 11:39 扫码后持锁清 block、只补视频号，4:3 卡一次成功 720×540。
+>
+> ① **坑 614：worker 在上下文压缩边界干净退出但没写回执，不等于空转（坑 520 的边界）。**
+> 1133 期 worker 7/8/9/11 都在 `<analysis>` 摘要边界 `subtype=success` 退出，
+> 当段没写 `upload_<platform>.json`；此时 `job.busy=False`、`next_retry_epoch` 还有 90–180 s。
+> **处置**：确认 job lease 空闲后把 `next_retry_epoch` 置 0 再 tick，下一段通常 1–2 分钟内补回执并继续
+> （本期 attempts 7→12 均如此，最终 12:05 DONE）。**不要**清 `session_id`、不要起第二个 worker、
+> 不要按「连续无产物」升级人工——只有续跑后的下一段**仍然**无产物，才按坑 520 处理。
+>
+> ② **坑 615：`scheduler status` 的 stdout 必须是纯 JSON，诊断统一走 stderr。**
+> DONE 状态 `status()` 会走 `validator.complete→daily`，把 `SOURCE A/B diagnostics` 与
+> `CHECKPOINT coverage` 打在同一 stdout；`_arm_<issue>.sh` 用 `json.load(stdin)` 解析整段输出，
+> post-trigger 重 arm 会解析失败并把「已占用」误判成「未占用」，重复拉起 L1/L2。
+> **修法**：status 子命令内 `with contextlib.redirect_stdout(sys.stderr): result = c.status()`；
+> 任何自写包装器仍要从第一个 `{` 起截取 JSON，不能假设整段都是 JSON。
+> 1133 期已写入 `_scheduler_1133.py` 并用真实 `status` 输出验证（stdout 54 行纯 JSON、stderr 0 行）。
+>
+> ③ **坑 616：worker 模型别名是否可用只能用真实 `claude --print --model` 实测。**
+> 1133 建任务时裸 `/v1/messages` 对 `auto/deepseek-v4.1-flash-1017[1M]` 返回
+> `set not to be served`/404，但同别名经真实 CLI（完整 worker flags）`subtype=success`，
+> 服务端归一为 `group/auto-deepseek-v4-1-flash-1017`；1132 整夜 14 段 worker 也全部正常。
+> **不要**据裸探针换别名、清 session 或改全局 settings（坑 517/505 同族）；
+> 别名预检必须用与 worker 相同的 `claude --print --model ... --output-format stream-json` 判 `subtype=success`。
+>
 > **🔴 v16.30.0 核心改进（2026-12-02 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言，坑 608-610）**
 >
 > 1132 期（DATE=2026-12-02）：Source A **2220** / B **604** → 32h 窗口 → 队列 **513** →
@@ -255,6 +286,9 @@ version: 16.30.0
 > **判据**：同一批内连续 ≥3 帖都是 `Page crashed`/`Target crashed`（不是 `ERR_ABORTED`/超时）⇒ 判定浏览器实例已坏；
 > 保存已有 checkpoint 后立即结束本次 crawl attempt，让 resume 重启浏览器，而不是继续遍历剩余批次。
 > **不要**因为 scheduler status 仍显示 HEALTHY 就认为抓取正常——status 只看进程与租约，不看批次错误率。
+> **status stdout 契约（坑 615）**：DONE 校验会把 `SOURCE … diagnostics` / `CHECKPOINT coverage`
+> 混进 stdout；`_arm_*.sh` 用 `json.load(stdin)` 会解析失败并误判 lease 未占用。1133 起 status
+> 子命令把诊断重定向到 stderr、stdout 只输出 JSON；包装器仍应从第一个 `{` 起截取。
 >
 > ② **永久缺失清单的证据可以跨主批次与 retry 文件。** 1126 期两个 ID（3243276 / 3243974）分别有 9 / 8 条
 > 同 `empty_deleted_private_or_unloaded`、无 title 的证据（主批次 `batch_browser_1.json` / `batch_browser_43.json`
@@ -350,6 +384,8 @@ version: 16.30.0
 > **判据**：`last_exit == 0` **且** 目标 stage 状态未变 **且** `evidence/` 无新文件 = 空转。
 > **修法**：确认 `leases.job.busy == False` 后把 `worker.next_retry_epoch` 置 0 再 tick（坑 513 驱动器），
 > 连续两轮无产物就升级人工，不要用「再等一轮」硬耗。
+> **边界（坑 614）**：worker 以 `<analysis>` 上下文摘要结束、`last_exit=0` 且当段没写回执，但 job lease 已空闲时，
+> 这是压缩边界而不是空转——同样置 0 再 tick，下一段通常 1–2 分钟内补回执；只有续跑后的下一段仍无产物才升级。
 >
 > ③ **坑 521：第三方来源平台名要清的是「正文和平台简介」，不只是口播字幕。**
 > 1122 的审核第 3 条只覆盖 `content.json` 的 voiceover 与 scenes 标题，于是来源平台名一路留在
@@ -382,6 +418,10 @@ version: 16.30.0
 > 1121 建任务时同一别名（`auto/deepseek-v4.1-flash-1017[1M]`）先打这行，随后**正常返回结果**；
 > 大小写 `[1m]` / `[1M]` 两种写法都只是告警。**判据仍是 worker stream**：只有 `system init` + 报错两行、
 > 无任何 assistant 输出，才是真挂（对应 1119 的坑 483）。别因为看到这行就换模型、清 session 或改全局 settings。
+> **别名可用性探针（坑 616）**：不要用裸 `/v1/messages` 判死——1133 建任务时该别名裸探针返回
+> `set not to be served`/404，而真实 `claude --print --model ... --output-format stream-json`
+> 返回 `subtype=success`（服务端归一为 `group/auto-deepseek-v4-1-flash-1017`）。
+> 预检必须用与 worker 相同的 CLI 参数组合，只看 `subtype=success`。
 >
 > ④ **坑 518：worker CLI 路径写死扩展版本目录，扩展一升级 worker 全部 spawn 失败。**
 > `data/_scheduler_<issue>.py` 的 `CLAUDE` 常量形如
@@ -2296,6 +2336,26 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.31.0 (2026-12-03) — 1133 期实跑：压缩边界续跑 / status stdout 纯 JSON / 别名裸探针误报（坑 614-616）
+
+**实测数据（DATE=2026-12-03）**
+- Source A **2219** / B **602** → 队列 **515** → daily **482**（515 全含正文，**0 永久缺失**，二次过滤 33）
+- 报告 md 10.8 KB / press 4.4 KB / PDF 686 KB；成片 100.2 s / 8.01 MB / 1920×1080，锚点 0.7542
+- 22:35 触发 → 00:25 daily → 12:05:12 DONE；下游 12 段 worker 轮换
+- 视频号 08:27 四探针全 302 粘性 block → 用户 11:39 扫码 → 11:41 只补视频号 → 12:04 verified
+
+**新坑（v16.31.0）**
+- **坑 614：压缩边界干净退出 ≠ 空转。** worker 以 `<analysis>` 摘要结束、无回执但 job lease 空闲时，
+  置 `next_retry_epoch=0` 再 tick，下一段会补回执；不要清 session_id 或起第二个 worker，
+  两次续跑仍无产物才升级（坑 520）。
+- **坑 615：status stdout 只输出 JSON。** DONE 校验会打印 SOURCE/CHECKPOINT 诊断，污染 `_arm` 的 json.load；
+  status 子命令把诊断重定向 stderr，包装器仍从第一个 `{` 截取。
+- **坑 616：别名只认真实 CLI 实测。** 裸 `/v1/messages` 会因代理客户端分组误报；
+  用 `claude --print --model` 的 `subtype=success` 判定，不换模型、不清 session。
+- **编号说明**：1133 派生脚本里临时写的 `pit 608/609/610/611` 与 v16.30.0/v3.119.0 已占用的
+  608-613 撞号；正式编号以本轮 **614-619** 为准。下期派生不要再沿用 1133 prompts 的 pit 标签，
+  新坑编号前先 `grep -oE "坑 [0-9]{3}"` 两个 SKILL.md 取最大号 +1。
 
 ### v16.30.0 (2026-12-02) — 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言（坑 608-610）
 
