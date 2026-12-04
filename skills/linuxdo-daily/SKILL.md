@@ -1,13 +1,48 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.31.0
+version: 16.32.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.31.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.32.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.32.0 核心改进（2026-12-04 1134 期实跑：卡死回收落地 / 祝福硬门禁 / arm fail-closed / excluded 口径，坑 620-622、627）**
+>
+> 1134 期（DATE=2026-12-04）：Source A **2218** / B **616** → 32h 窗口 → 队列 **583** →
+> daily **547**（583 全含正文，**0 永久缺失**，`gone_ids=[]`，二次过滤剔除 36）。
+> 报告 md 13.5 KB / press 5.0 KB / PDF 769 KB；成片 8.22 MB / 1920×1080，锚点 88.994 s
+> （ratio 0.7549）。22:35 触发 → 01:08 视频号四探针全 302 落粘性 `login_required`（16/17 stage done，
+> 其余四平台 verified）→ 用户 05:45 扫码 → 持锁清 block、只补 `upload_channels` → **05:52:43 DONE**。
+>
+> ① **坑 620：坑 609 的卡死回收修复必须三件套一起落，缺一仍可能死锁。**
+> 单改 `except ValueError` 不够：`protected_browser` 解析失败要回退 `command.split()` 并只判 `argv[0]`
+> basename；`reclaim()` 用 `may_kill()` 对 `identity` 始终放行；`os.kill` 包 `ProcessLookupError`
+> （进程在 `same_process` 与 kill 之间退出时不掩盖原 Refusal）。Chrome Beta/Dev/Canary 用
+> `google chrome` + `.app/` 保护，`for testing` / `ms-playwright/chromium-` 优先判可回收。
+> 回归：用真实 `Controller.worker_command()` 的 23 KB prompt 断言 `protected_browser(...) is False`，
+> 并测 stable/Beta/Canary=True、Chrome for Testing=False。
+>
+> ② **坑 621：祝福硬门禁的实现口径（坑 608 的落地版）。**
+> `AUDIT_ITEMS` 增至 10 项（`december_blessing`）；`audit` 证据必须写 `blessing_line`（8–80 字），
+> 控制器实测：报告全文恰 1 次、`content.json` 中 `num=1` 场景的 `text` 与 `voiceover` 各含、
+> `_press.md` 零命中、且不等于 `PREV_BLESSING`（1133）/`OLDER_BLESSING`（1132）/`OLDEST_BLESSING`（1131），
+> 并位于「今日亮点」之前。`articles` 证据复用同一 `blessing_line`，`Controller.checkpoint('articles')`
+> 强制与 audit 证据逐字一致，两篇正文各恰 1 次。清单 `pass_lines >= 10`，拒绝
+> `NOT PASS/FAIL/不通过/未通过`，且必须含「祝福」。1134 实测祝福句「十二月才开头，天冷了，
+> 记得给自己泡杯热茶，咱们一起看看这两天 AI 圈的新动静。」（40 字）十项全 PASS。
+>
+> ③ **坑 622：`_arm` 的状态解析必须 fail-closed，不能整段 `json.load` 后失败开放。**
+> `status` stdout 纯 JSON（坑 615）是前提；`_arm` 仍要从第一个 `{` 截取。`status_busy()` 约定：
+> rc=0 忙/跳过，rc=1 空闲/启动，rc=2 解析失败/`exit 66`。1134 实测：诊断前缀 + 合法 JSON 时
+> busy=true 返回 0、busy=false 返回 1、garbage 返回 2；只有 rc=1 才起 L1/L2。
+>
+> ④ **坑 627：`excluded_ids` 含 `gone_ids`，报告「二次过滤数」要减掉永久缺失。**
+> 1134 `gone_ids=[]`、excluded 36 = 583−547；一旦有永久缺失，`excluded_ids` 仍等于 queue−daily，
+> 会把 gone 计入二次过滤。控制器字段不改（仍要求 `excluded_ids == queue−daily`），但报告口径应为
+> `len(set(excluded_ids) - set(gone_ids))`，并在 `daily.coverage` 同时写 `gone_ids`。
+>
 > **🔴 v16.31.0 核心改进（2026-12-03 1133 期实跑：压缩边界续跑 / status stdout 纯 JSON / 别名裸探针误报，坑 614-616）**
 >
 > 1133 期（DATE=2026-12-03）：Source A **2219** / B **602** → 32h 窗口 → 队列 **515** →
@@ -2336,6 +2371,30 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.32.0 (2026-12-04) — 1134 期实跑：卡死回收落地 / 祝福硬门禁 / arm fail-closed / excluded 口径（坑 620-622、627）
+
+**实测数据（DATE=2026-12-04）**
+- Source A **2218** / B **616** → 32h 窗口 → 队列 **583** → daily **547**
+  （583 全含正文、**0 永久缺失**、`gone_ids=[]`，二次过滤剔除 36）
+- 报告 md 13.5 KB / press 5.0 KB / PDF 769 KB；成片 8.22 MB / 1920×1080，锚点 0.7549
+- 22:35 触发 → 01:08 视频号四探针全 302 粘性 block（16/17 stage done，四平台 verified）
+  → 用户 05:45 扫码 → 05:52:43 DONE（只补 `upload_channels`）
+
+**新坑（v16.32.0）**
+- **坑 620：卡死回收三件套。** 解析失败回退 `command.split()` 只判 argv[0]；`reclaim()` 的
+  `may_kill()` 对 `identity` 始终放行；`os.kill` 包 `ProcessLookupError`。Chrome
+  Beta/Dev/Canary 用 `google chrome` + `.app/` 保护，`for testing` 优先判可回收。
+  回归用真实 23 KB worker command 断言 `protected_browser(...) is False`。
+- **坑 621：祝福硬门禁落地。** `AUDIT_ITEMS` 10 项 + `audit` 证据 `blessing_line`（报告恰 1 次、
+  content num=1 text/voiceover 各含、press 零命中、不等于 1133/1132/1131 三句、在「今日亮点」之前）+
+  `articles` 复用同一行且 `checkpoint` 强制与 audit 一致 + 清单 ≥10 PASS、拒绝负面词、必须含「祝福」。
+- **坑 622：arm 状态解析 fail-closed。** 从首个 `{` 截取；`status_busy()` rc=0 忙 / 1 空闲 /
+  2 解析失败 `exit 66`；只有 rc=1 才起 L1/L2。
+- **坑 627：`excluded_ids` 含 `gone_ids`。** 字段仍等于 queue−daily，但报告二次过滤数用
+  `len(set(excluded_ids) - set(gone_ids))`，并同时记录 `gone_ids`。
+- **编号说明**：1134 派生器里临时写的 `pit 612/613` 与 608-613 撞号；正式编号以本轮 620-627 为准。
+  下期新坑编号前先 `grep -oE "坑 [0-9]{3}"` 两份 SKILL.md 取最大号 +1。
 
 ### v16.31.0 (2026-12-03) — 1133 期实跑：压缩边界续跑 / status stdout 纯 JSON / 别名裸探针误报（坑 614-616）
 
