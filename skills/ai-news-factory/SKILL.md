@@ -1,13 +1,47 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.121.0
+version: 3.122.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.121.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.122.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.122.0 核心改进（2026-12-05 1135 期实跑：4:3 卡缩略图选择 / 草稿身份核验 / 跨窗登录恢复，坑 630-632）**
+>
+> 1135 期：7 场景 / 成片 **7.21 MB / 106.8 s / 1920×1080**，锚点 77.509 s（ratio **0.7256**）。
+> 五平台：公众号 `100002390` / 知乎 `2112346969045849737` / B站 `4217743` /
+> 抖音 `v0d00fg10000dc9ep0nog65ojvv5fu90` /
+> 视频号 `export/UzFfBgAAxLmBDChfUyr1kszT4DCaB3n4MDSOXgE9ev_71VSxTQ`。
+> 00:48 视频号四探针全 302 粘性 block（仅 upload_channels）→ 用户 07:45 扫码 → 07:47 恢复；
+> 首轮 upload 的 `CH_UPLOAD_OK` 是假绿（`get_draft_list` 只有 2026-11 月报），
+> 加固后重跑 `total 2 / ours 1`；4:3 卡需点选「上传封面」缩略图才落 720×540；
+> capture 首次被 SIGKILL（exit 137/143），续跑只补 capture，08:11 capture OK，08:20 manual_hold（用户 08:07 手动发布视频号；17/17 stage done、未写 DONE）。
+>
+> ① **坑 630：视频号 4:3 卡上传后必须点选「上传封面」缩略图，等 4:3 预览出现，再点一次确认。**
+> 1135 前三次只做「上传→确认」，重开回读始终 720×405（16:9 视频帧）；第四次在弹窗里点选
+> 底部「上传封面」缩略图（实测 48×63），等弹窗内出现 4:3 预览（720×540/640×480）后再点一次
+> 「确认」，重开日报草稿回读 **720×540**。落库判据仍只认重开 `.horizon-img-wrap img` 为
+> 720×540/1440×1080；`horizon_card_size` 由控制器硬校验 4:3（容差 2%）。
+>
+> ② **坑 631：`get_draft_list` 可能只回月报；不得用 `cards[0]`，必须按精确 desc/短标题找日报卡。**
+> 1135 首轮 upload 返回 `CH_UPLOAD_OK`、objectId hits 3，但草稿列表只有 **2026-11 月报**；
+> 编辑器和 `cards[0]` 都是月报，horizon 编辑因此误改了月报的 4:3 卡（operator 在 finish 前
+> manual_hold 停止 worker，避免继续误改；月报恢复结果须人工回读确认）。加固脚本在保存后轮询 `get_draft_list`，
+> 按**精确归一化 desc** 找日报卡，直到 `total 2 / ours 1` 才落 capture；重开/改卡/capture 一律按
+> 日报 desc 找 `.post-draft-item` 的 `.opr-item` 编辑入口，绝不 `cards[0]`。`CH_UPLOAD_OK`、
+> `objectId hits`、`capture` 单独出现都不算持久化证据。
+>
+> ③ **坑 632：视频号登录 block 可跨 L3 B 段窗口（0–5 点）；恢复后先核日报草稿身份，再补 4:3/capture。**
+> 1135 00:48 四探针全 302 落粘性 block；06:00 后 L3 会话 cron 已停，但 L1/L2 的 180 秒节拍继续。
+> 用户 07:45 确认扫码后：CDP `/json/list` 看到 `/platform/post/create`（标题「视频号助手」）→
+> 持 `state.lock` 清 block、`status=interrupted`、归档 `BLOCKED.json`、写
+> `channels-login-recovered.json` → tick `START` 同 session → 只补 upload_channels。
+> 恢复后若上传脚本返回 `CH_UPLOAD_OK` 但草稿列表没有日报，必须按坑 631 重跑加固上传；
+> capture 被 SIGKILL（exit 137/143）时只重跑 capture，不重传、不重建草稿。
+> 用户手动发布平台后按坑 633 `manual_hold`，不补 DONE、不伪造 receipt。
+>
 > **🔴 v3.121.0 核心改进（2026-12-04 1134 期实跑：封面下限 / 水印口径 / GEN_IMG 全后缀 / 视频号恢复，坑 623-626）**
 >
 > 1134 期：7 场景 / 成片 **117.896 s / 8.22 MB / 1920×1080**，锚点 88.994 s（ratio 0.7549）。
@@ -58,12 +92,18 @@ version: 3.121.0
 > `cover_slot/reopened_values.cover = {w:540,h:720}`（同为 3:4）；capture 写入 `nonpersistent_fields` 后通过。
 > **判据**：竖封面只要求重开回读为 3:4（540×720 / 810×1080 均可），不要因不是 810×1080 重传或重建草稿；
 > 原 810×1080 口径保留为「平台首次存储」而非唯一验收值（修正坑 541/613 的绝对像素表述）。
+> **1135 增补**：channels receipt 现在硬校验 `cover_slot` / `reopened_values.cover` 为 3:4
+> （容差 2%）；capture 必须写该字段，缺字段或 16:9 直接 `Refusal(3)`。prompt 需同步要求。
 >
 > ③ **坑 619：视频号登录恢复后先做权威只读验收，再持锁清 block。**
 > 用户确认扫码后，探针应打开 `/platform/post/create` 并检查 wujie iframe（`micro/content/post/create`）
 > 内是否出现可编辑表单；1133 实测 `hasWujie=true / inShadow=101` 后上传一次成功。
 > 清 block 仍按坑 514 持 `state.lock`、置 `status=interrupted`、删除 `BLOCKED.json`，然后 tick 只补该平台；
 > 其余四平台回执不动。不要把「浏览器里已有 /platform 标签」当成登录成功证据（坑 596 四探针口径不变）。
+> **1135 增补（坑 632）**：block 可跨 L3 B 段窗口（0–5 点）；06:00 后无会话 cron，但 L1/L2 的
+> 180 秒节拍继续。1135 00:48→07:47 实测：CDP 确认 `/platform/post/create`（「视频号助手」）→
+> 持 `state.lock` 清 block、归档 `BLOCKED.json`、写 `channels-login-recovered.json` → tick 同
+> session 只补 channels。恢复后先核日报草稿身份（坑 631），再补 4:3/capture。
 >
 > ④ **附：rainflow 502 时的端点降级。** 1133 期生成阶段 rainflow 持续 502（`error code: 502`），
 > 封面与场景脚本在**日志记录真实失败后**把 prism 提前并降级成功；这是契约允许的「真实失败才切 prism」。
@@ -276,6 +316,10 @@ version: 3.121.0
 > 1130 `preflight drafts 1 identical 0` 通过后才保存；若把「本期已有一份」判成 identical，会得到
 > `identical channels draft already exists; refusing duplicate save` 而整条链路卡死。
 > 判据用「本期短标题 + 本期日期」双键，不要只用「草稿箱非空」。
+> **1135 增补（坑 631）**：保存后必须轮询 `get_draft_list`，按**精确归一化 desc** 找到日报卡
+> （`total 2 / ours 1` 才算持久化）；`CH_UPLOAD_OK`/`objectId hits` 不是持久化证据。
+> 重开/改卡/capture 一律按日报 desc 找 `.post-draft-item` 的 `.opr-item`，绝不 `cards[0]`；
+> 1135 曾用 `cards[0]` 误改 2026-11 月报的 4:3 卡，worker 在 finish 前尝试恢复。
 
 > **🔴 v3.114.0 核心改进（2026-11-29 W47 周报实跑：抖音合集方头括号 / 一次性令牌 / 周报 date 字段 / 知乎懒加载，坑 569-573）**
 >
@@ -348,9 +392,12 @@ version: 3.121.0
 >
 > ② **坑 561：视频号 4:3 分享卡片是独立槽，竖版 3:4 上传不会顺带覆盖它。**
 > 1128 期脚本只显式上传 `vertical-3-4.png`，`horizon-img-wrap` 仍是 720×405 视频帧。
-> **修法**：点 `.horizon-img-wrap .edit-btn` → `编辑分享卡片4:3` → 上传 `horizontal-4-3.png` →
+> **修法**：点 `.horizon-cover-wrap .edit-btn` → `编辑分享卡片4:3` → 上传 `horizontal-4-3.png` →
 > 点弹窗「确认」（不是「确定」）→ 点「保存草稿」；**必须重开草稿回读** `horizon-img-wrap` 为
 > 720×540（4:3）或 1440×1080，不能只看当前编辑态（首次保存可能未持久化）。
+> **1135 增补（坑 630）**：上传后必须点选弹窗内「上传封面」缩略图（实测 48×63），等 4:3 预览
+> （720×540/640×480）出现后再点一次「确认」；只上传后直接确认会一直回读 720×405。
+> `.horizon-img-wrap` 只用于重开回读，编辑按钮是 `.horizon-cover-wrap .edit-btn`。
 >
 > ③ **坑 562：视频号描述话题不是「写了 # 就算」；误点 #话题 会把选区包成 topic chip。**
 > 1128 期描述末尾 `#今日羊报AI …` 是纯文本；点 `#话题` 时若光标有选区，会把第一句整句包成
@@ -8384,6 +8431,27 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 
 ## 更新日志
 
+### v3.122.0 (2026-12-05) — 1135 期实跑：4:3 卡缩略图选择 / 草稿身份核验 / 跨窗登录恢复（坑 630-632）
+
+**实测数据（DATE=2026-12-05）**
+- 7 场景 / 成片 7.21 MB / 106.8 s / 1920×1080，锚点 77.509 s（ratio 0.7256）
+- 公众号 `100002390` / 知乎 `2112346969045849737` / B站 `4217743` /
+  抖音 `v0d00fg10000dc9ep0nog65ojvv5fu90` /
+  视频号 `export/UzFfBgAAxLmBDChfUyr1kszT4DCaB3n4MDSOXgE9ev_71VSxTQ`
+- 00:48 视频号四探针全 302 粘性 block → 用户 07:45 扫码 → 07:47 恢复；
+  首轮 upload 假绿（草稿列表只有月报）→ 加固后 total 2/ours 1；4:3 卡点选缩略图后 720×540；
+  capture 首次 SIGKILL（137/143）→ 只补 capture → 08:11 capture OK → 08:20 manual_hold（用户 08:07 手动发布视频号；17/17 stage done、未写 DONE）
+
+**新坑（v3.122.0）**
+- **坑 630：4:3 卡必须点选上传封面缩略图 + 等 4:3 预览 + 单次确认。** 只上传后直接确认会一直 720×405；
+  点选缩略图（48×63）并等 720×540/640×480 预览后再确认，重开回读 720×540。控制器硬校验 4:3。
+- **坑 631：草稿身份不得用 cards[0]。** `get_draft_list` 可能只回月报；保存后必须轮询并按精确 desc
+  找日报卡（total 2/ours 1 才算持久化）；`CH_UPLOAD_OK`/objectId 不是持久化证据；误改月报要人工回读恢复；
+  用户手动发布后按坑 633 `manual_hold`。
+- **坑 632：登录 block 跨 L3 窗口。** 06:00 后无会话 cron，L1/L2 180s 继续；恢复先 CDP 确认
+  `/platform/post/create`，再持锁清 block、归档证据、写恢复证据、同 session 只补 channels；
+  capture 被杀只重跑 capture，不重传。
+
 ### v3.121.0 (2026-12-04) — 1134 期实跑：封面下限 / 水印口径 / GEN_IMG 全后缀 / 视频号恢复（坑 623-626）
 
 **实测数据（DATE=2026-12-04）**
@@ -8416,6 +8484,9 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
   只按 3:4 验收并在 nonpersistent 披露存储尺寸，不因绝对像素不符重传。
 - **坑 619：登录恢复先做权威只读验收再清 block。** 探 `/platform/post/create` 的 wujie iframe 可编辑表单，
   确认后持 state.lock 清 block，只补该平台；不要把「已有 /platform 标签」当登录证据。
+- **1135 增补（坑 632）**：block 可跨 L3 B 段窗口（0–5 点）；06:00 后无会话 cron，L1/L2 180s 继续。
+  恢复顺序：CDP 确认 `/platform/post/create` → 持 state.lock 清 block → 归档 BLOCKED.json →
+  写 channels-login-recovered.json → tick 同 session 只补 channels；恢复后先核日报草稿身份（坑 631）。
 - **附**：rainflow 502 属真实失败，可记录日志后降级 prism；身份仍按 URL hostname，不按后缀。
 
 ### v3.119.0 (2026-12-02) — 1132 期实跑：视频号 4:3 卡真因 / 知乎补图重跑 / 封面像素口径（坑 611-613）
@@ -8555,6 +8626,9 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
   `identical channels draft already exists; refusing duplicate save`，整条链路卡死且没有新草稿。
 - **纪律**：去重键用本期短标题（`今日羊报AI <M月D日>`）与本期日期；草稿箱非空本身不是重复证据。
   重试上传前先跑这条 preflight，命中 duplicate 时改为「回读已有草稿」而不是再存一份。
+- **1135 增补（坑 631）**：保存后轮询 `get_draft_list`，按精确 desc 找日报卡，`total 2 / ours 1`
+  才算持久化；`CH_UPLOAD_OK`/objectId hits 不是持久化证据。重开/改卡/capture 按日报 desc 找
+  `.post-draft-item` 的 `.opr-item`，绝不 `cards[0]`；误改月报要恢复原 16:9 视频帧。
 
 ### v3.114.0 (2026-11-29) — W47 周报实跑：抖音合集方头括号 / 一次性令牌 / 周报 date 字段 / 知乎懒加载（坑 569-573）
 
@@ -8672,10 +8746,13 @@ W47 实测 5 张图（4 正文 + 1 封面）滚动后均为 1440×810。
 
 - **症状**：脚本只显式上传 `vertical-3-4.png`，竖版槽 810×1080 正常；`horizon-img-wrap` 仍是
   720×405 视频帧，分享卡片 4:3 没有自制封面。
-- **修法**：点 `.horizon-img-wrap .edit-btn` → 弹窗「编辑分享卡片4:3」→ 上传 `horizontal-4-3.png` →
+- **修法**：点 `.horizon-cover-wrap .edit-btn` → 弹窗「编辑分享卡片4:3」→ 上传 `horizontal-4-3.png` →
   点弹窗「确认」（按钮文案是「确认」，不是「确定」）→ 点「保存草稿」。
 - **验证**：必须**重开草稿**回读 `.horizon-img-wrap img` 为 720×540（4:3）或 1440×1080；
   只看当前编辑态会假绿——1128 期第一次保存后重开又回到 720×405，第二次保存才持久化。
+- **1135 增补（坑 630）**：上传后点选弹窗内「上传封面」缩略图，等 4:3 预览出现后再点一次确认；
+  只上传后直接确认（三次）仍回读 720×405。编辑按钮是 `.horizon-cover-wrap .edit-btn`，
+  `.horizon-img-wrap` 只用于重开回读。
 
 #### 坑 562：视频号描述话题不是「写了 # 就算」；误点 #话题 会把选区包成 topic chip
 
