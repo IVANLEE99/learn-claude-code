@@ -1,13 +1,42 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.32.0
+version: 16.33.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.32.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.33.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.33.0 核心改进（2026-12-05 1135 期实跑：祝福门禁口径 / 派生审计自指 / manual_hold，坑 628-629、633）**
+>
+> 1135 期（DATE=2026-12-05）：Source A **2220** / B **623** → 32h 窗口 → 队列 **528** →
+> daily **487**（528 全含正文，**0 永久缺失**，`gone_ids=[]`，二次过滤剔除 41）。
+> 报告 md 14.8 KB / PDF 752 KB；成片 **7.21 MB / 106.8 s / 1920×1080**，锚点 77.509 s
+> （ratio **0.7256**）。22:35 触发 → 23:28 crawl 完成 → 00:36 四平台 verified →
+> 00:48 视频号四探针全 302 粘性 `login_required`（仅 `upload_channels` pending）→
+> 用户 07:45 扫码 → 07:47 持锁清 block、只补视频号 → **08:20 manual_hold（用户 08:07 手动发布视频号；17/17 stage done、未写 DONE）**。
+>
+> ① **坑 628：祝福门禁三处口径必须一致，prose 与机器常量不能互相打脸。**
+> 1134 的清单门禁只要求「全文含祝福」且 `pass_lines >= 10`；1135 实测把第十项的 `PASS` 去掉、
+> 保留「祝福」二字，仍可通过。1135 起控制器要求**至少一行同时含「祝福」与 `PASS`**。
+> 同时，prompt 的「更早」禁用列表必须**只列机器常量实际检查的三句**（PREV/OLDER/OLDEST，滚动窗口），
+> 1135 曾在 prose 里多列第四句「十二月好…」，但控制器不检查，形成假门禁；已改回三句。
+> 上期实际祝福句必须**从上一期报告读取**，不要凭记忆写死（1134 实际句是「十二月才开头…」，
+> 而不是 1133 的「转眼就到十二月…」）。
+>
+> ② **坑 629：派生审计会拒绝本期 prompt 里的「上期日期/期号」字面量。**
+> 1135 建任务时在 checklist 要求里写了「不得出现上期日期 `2026-12-04` 或期号 `1134`」，
+> `_derive_1135.py --check` 直接报 `.pipeline-prompts-2026-12-05.md: stale 1134 token`，
+> 且 `2026-12-04` 不紧跟触发时刻也会被日期审计拒绝。**修法**：写「不得出现上期日期或上期期号」，
+> 不写死字面量；派生器仍保留「推导文件不得含上期号/旧 epoch」的全量审计。
+>
+> ③ **坑 633：用户手动发布平台后必须 manual_hold，不得补 DONE。**
+> 1135 08:07 用户手动发布了视频号草稿；operator 08:20 停止 downstream worker 与 L2、释放 job、
+> 删除 L3 crons，写 `data/logs/1135-MANUAL-CHANNELS-PUBLISHED.json`（用户原话、objectId、证据），
+> `blocked.kind=manual_hold`、`automatic_retry=false`，**不写 1135-DONE、不伪造 receipt**。
+> 其余四平台草稿保持 verified；历史草稿的误改由用户决定是否恢复。
+>
 > **🔴 v16.32.0 核心改进（2026-12-04 1134 期实跑：卡死回收落地 / 祝福硬门禁 / arm fail-closed / excluded 口径，坑 620-622、627）**
 >
 > 1134 期（DATE=2026-12-04）：Source A **2218** / B **616** → 32h 窗口 → 队列 **583** →
@@ -32,6 +61,9 @@ version: 16.32.0
 > 强制与 audit 证据逐字一致，两篇正文各恰 1 次。清单 `pass_lines >= 10`，拒绝
 > `NOT PASS/FAIL/不通过/未通过`，且必须含「祝福」。1134 实测祝福句「十二月才开头，天冷了，
 > 记得给自己泡杯热茶，咱们一起看看这两天 AI 圈的新动静。」（40 字）十项全 PASS。
+> **1135 增补（坑 628）**：清单门禁新增「必须有一行同时含『祝福』与 `PASS`」；prompt 的
+> 「更早」禁用列表只列机器常量检查的三句（PREV/OLDER/OLDEST），不要把第四句写进 prose；
+> 上期句从上一期报告读取，不要凭记忆写死。
 >
 > ③ **坑 622：`_arm` 的状态解析必须 fail-closed，不能整段 `json.load` 后失败开放。**
 > `status` stdout 纯 JSON（坑 615）是前提；`_arm` 仍要从第一个 `{` 截取。`status_busy()` 约定：
@@ -2371,6 +2403,23 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.33.0 (2026-12-05) — 1135 期实跑：祝福门禁口径 / 派生审计自指 / manual_hold（坑 628-629、633）
+
+**实测数据（DATE=2026-12-05）**
+- Source A **2220** / B **623** → 32h 窗口 → 队列 **528** → daily **487**
+  （528 全含正文、**0 永久缺失**、`gone_ids=[]`，二次过滤剔除 41）
+- 报告 md 14.8 KB / PDF 752 KB；成片 7.21 MB / 1920×1080，锚点 0.7256
+- 22:35 触发 → 23:28 crawl 完成 → 00:36 四平台 verified → 00:48 视频号四探针全 302 粘性 block
+  → 用户 07:45 扫码 → 07:47 恢复、只补 upload_channels → 08:20 manual_hold（用户 08:07 手动发布视频号；17/17 stage done、未写 DONE）
+
+**新坑（v16.33.0）**
+- **坑 628：祝福门禁三处一致。** 清单必须有一行同时含「祝福」与 `PASS`；prompt 的「更早」列表
+  只列 PREV/OLDER/OLDEST 三句（滚动窗口），不要多列第四句；上期句从上一期报告读取。
+- **坑 629：派生审计自指。** 不要在 prompt 里写上期日期/期号字面量；写「上期日期/期号」，
+  否则 `--check` 的 stale-token / 日期审计会拒绝派生文件。
+- **坑 633：manual_hold。** 用户手动发布平台后停止 worker/L2、释放 job、删 L3 crons，写 MANUAL 证据，
+  `blocked.kind=manual_hold`、`automatic_retry=false`；不补 DONE、不伪造 receipt。
 
 ### v16.32.0 (2026-12-04) — 1134 期实跑：卡死回收落地 / 祝福硬门禁 / arm fail-closed / excluded 口径（坑 620-622、627）
 
