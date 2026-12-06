@@ -1,13 +1,44 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.33.0
+version: 16.34.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.33.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.34.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.34.0 核心改进（2026-12-06 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单，坑 634、633 增补、554/555 增补）**
+>
+> 1136 期（DATE=2026-12-06）：Source A **2219** / B **625** → 队列 **397** → daily **373**
+> （396 条含正文 + 1 条永久缺失 `3303740`，二次过滤 23）。报告 md 14.1 KB / press 4.1 KB /
+> PDF 720 KB；成片 **7.96 MB / 117.9 s / 1920×1080**，锚点 88.783 s（ratio **0.7531**）。
+> 五平台 verified：公众号 `100002402` / 知乎 `2112717639864803922` / B站 `4222370` /
+> 抖音 `v0200fg10000dca4jpfog65lmoat3k0g` /
+> 视频号 `export/UzFfBgAAxNOAZGMmakr3kszT4DCaCaYXvQLlkwKOXyiYlQZk_A`。
+> 01:37 视频号四探针全 `login.html` 落粘性 block → 用户扫码 → 07:08 权威只读验收后持锁清 block →
+> 07:21:50 DONE。
+>
+> ① **坑 634：`auto/deepseek-v4.1-flash-1017[1M]` 会整条 HTTP 400，不是 `unrecognized_model` 告警。**
+> 错误原文：`API Error: 400 Mazal 2: Модель deepseek-v4.1-flash-1017 сейчас недоступна.
+> Открой список моделей и выбери другую`。真实 `claude --print --model <alias>` 实测：
+> `auto/deepseek-v4.1-flash[1m]`、`auto/deepseek-v4.1-flash`、`auto/qwen3.8-flash` 返回 `MODEL_OK`；
+> `auto/gemini-3.8-flash` 503 无通道。修法：把 scheduler 的 `WORKER_MODEL` 默认改为
+> `auto/deepseek-v4.1-flash[1m]`，清 `worker.session_id` / `initialized` / `next_retry_epoch`
+> 换新会话；不要改用户全局 settings，也不要因 pit 611 文案里的旧别名再误判。改常量后
+> `_derive_1136.py --check` 的旧别名断言会失败（只影响校验，不影响运行）；下期派生同步改断言。
+>
+> ② **坑 633 增补：删 L3 cron ≠ 停已排队的 tick。**
+> 1135 manual_hold 时删除两条 cron 后，08:10 仍有一条已排队的 L3 prompt 触发并重新拉起 1135 worker；
+> 必须先把 state 置 `blocked.kind=manual_hold`（tick 恒返回 BLOCKED），再停 worker/L2、删 cron；
+> 事后用 `ps` + `1135-job.lock.owner.json` 确认无 live owner/child，不能只看 cron 列表。
+>
+> ③ **坑 554/555 增补：单 ID 永久缺失也要 9 条证据立即写清单。**
+> 1136 的 `3303740` 在 `batch_browser_15.json` + `retry0..7` 共 9 条一致
+> `empty_deleted_private_or_unloaded`、无 title；写 `data/1136-permanent-gone.json` 后下一次 tick
+> 立即 `START downstream`。判据仍是 `missing=1 / permanent_gone=0` 且同一 ID ≥6 次同 error，
+> 不要等 retry 文件堆到几十个。
+>
 > **🔴 v16.33.0 核心改进（2026-12-05 1135 期实跑：祝福门禁口径 / 派生审计自指 / manual_hold，坑 628-629、633）**
 >
 > 1135 期（DATE=2026-12-05）：Source A **2220** / B **623** → 32h 窗口 → 队列 **528** →
@@ -105,6 +136,9 @@ version: 16.33.0
 > 服务端归一为 `group/auto-deepseek-v4-1-flash-1017`；1132 整夜 14 段 worker 也全部正常。
 > **不要**据裸探针换别名、清 session 或改全局 settings（坑 517/505 同族）；
 > 别名预检必须用与 worker 相同的 `claude --print --model ... --output-format stream-json` 判 `subtype=success`。
+> **1136 增补（坑 634）**：1017 别名当天整条返回 `HTTP 400 ... Модель ... недоступна`，这是真实
+> 不可用而非 `unrecognized_model` 告警；真实 CLI 实测 `auto/deepseek-v4.1-flash[1m]` 返回 `MODEL_OK`，
+> 改 `WORKER_MODEL` 并换新会话后恢复。不要把 pit 611 文案里的旧别名当运行值。
 >
 > **🔴 v16.30.0 核心改进（2026-12-02 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言，坑 608-610）**
 >
@@ -191,6 +225,9 @@ version: 16.33.0
 > 只剩 `batch N: valid ID coverage, skip`（旧批次全跳过、不再产生新内容），就已经不是在抓取，
 > 必须立刻写清单。判据改为「**日志最近 N 行全是 skip / 同一 coverage 行重复 ≥6 次**」而不是数时间。
 > 本期手写 9 条证据（`batch_browser_7.json` + `retry0..7`）后下一 tick 立即 `START downstream`。
+> **1136 增补（坑 554/555）**：1136 的 `3303740` 在 `batch_browser_15.json` + `retry0..7` 共 9 条
+> 一致 `empty_deleted_private_or_unloaded`、无 title；写 `data/1136-permanent-gone.json` 后下一 tick
+> 立即 `START downstream`。单 ID 也要立即写，不要等 retry 文件堆到几十个。
 >
 > ② **坑 593：晚于触发时刻 arm 时，不要「补跑」也不要改窗口，直接 arm 让它追赶。**
 > 1131 在 00:37 才执行 `_arm_1131.sh`，比触发晚 2 小时。正确做法：什么都不用调，
@@ -2403,6 +2440,31 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.34.0 (2026-12-06) — 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单（坑 634、633/554/555 增补）
+
+**实测数据（DATE=2026-12-06）**
+- Source A **2219** / B **625** → 队列 **397** → daily **373**
+  （396 含正文、1 永久缺失 `3303740`、二次过滤 23）
+- 报告 md **14.1 KB** / press 4.1 KB / PDF **720 KB**；成片 **7.96 MB / 117.9 s / 1920×1080**，
+  锚点 88.783 s（ratio **0.7531**）
+- 01:37 视频号四探针全 `login.html` → 粘性 block → 用户扫码 → 07:08 权威验收后清 block →
+  07:21:50 DONE
+- 五平台：公众号 `100002402` / 知乎 `2112717639864803922` / B站 `4222370` /
+  抖音 `v0200fg10000dca4jpfog65lmoat3k0g` /
+  视频号 `export/UzFfBgAAxNOAZGMmakr3kszT4DCaCaYXvQLlkwKOXyiYlQZk_A`
+
+**新坑（v16.34.0）**
+- **坑 634：1017 别名整条 HTTP 400，不是告警。** 原文 `API Error: 400 Mazal 2: Модель
+  deepseek-v4.1-flash-1017 сейчас недоступна`；真实 CLI 实测 `auto/deepseek-v4.1-flash[1m]`、
+  `auto/deepseek-v4.1-flash`、`auto/qwen3.8-flash` 均 `MODEL_OK`，`gemini-3.8-flash` 503。
+  改 `WORKER_MODEL` 默认 + 清 session/initialized/next_retry_epoch；旧 pit 611 文案别当运行值。
+- **坑 633 增补：删 cron ≠ 停排队 tick。** 1135 manual_hold 删 cron 后，08:10 仍有排队 L3 prompt
+  重新拉起 worker；先把 state 置 `blocked.kind=manual_hold`（tick 恒 BLOCKED），再停 worker/L2/删 cron，
+  事后用 `ps` + job lease 确认无 live owner/child。
+- **坑 554/555 增补：单 ID 也要 9 条证据立即写清单。** 1136 `3303740` 在
+  `batch_browser_15` + `retry0..7` 共 9 条一致错误；写 `1136-permanent-gone.json` 后下一 tick
+  立即 `START downstream`，不要等 retry 文件堆到几十个。
 
 ### v16.33.0 (2026-12-05) — 1135 期实跑：祝福门禁口径 / 派生审计自指 / manual_hold（坑 628-629、633）
 

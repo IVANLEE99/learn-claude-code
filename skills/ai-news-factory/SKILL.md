@@ -1,13 +1,36 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.122.0
+version: 3.123.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.122.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.123.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.123.0 核心改进（2026-12-06 1136 期实跑：登录恢复权威验收 / 4:3 卡一次落盘 / 1017 模型别名切换，坑 632/630 增补、linuxdo 坑 634）**
+>
+> 1136 期：7 场景 / 成片 **7.96 MB / 117.9 s / 1920×1080**，锚点 88.783 s（ratio **0.7531**）。
+> 五平台 verified：公众号 `100002402` / 知乎 `2112717639864803922` / B站 `4222370` /
+> 抖音 `v0200fg10000dca4jpfog65lmoat3k0g` /
+> 视频号 `export/UzFfBgAAxNOAZGMmakr3kszT4DCaCaYXvQLlkwKOXyiYlQZk_A`。
+> 01:37 视频号四探针全 `login.html` 粘性 block；用户扫码后 07:08 权威只读验收：
+> `/platform` 渲染账号「Youngs羊示」+ 视频号ID；`/platform/post/create` wujie
+> `shadow_nodes=2611`、`editable=24`、`login_ui=false`；持锁清 block、只补 upload_channels。
+> 4:3 卡一次保存回读 **720×540**，07:21:50 DONE。
+>
+> ① **坑 632 增补：恢复前看账号名 + wujie 可编辑表单，不只看 URL/标题。**
+> 1136 实测 `/platform` 渲染「Youngs羊示 / 视频号ID sphzVqOMKOIP9rP」，
+> `/platform/post/create` wujie `shadow_nodes=2611`、`editable=24`、`login_ui=false`；
+> 看到这些再持 `state.lock` 清 block、归档 `BLOCKED.json`、tick 同 session 只补 channels。
+>
+> ② **坑 630 增补：4:3 卡一次成功路径。**
+> 1136 按「点选上传封面缩略图 → 等 4:3 预览 → 单次确认」一次保存成功，重开回读 `720×540`；
+> capture 的 `horizon_card_size`/`topic_chips` 仍需轮询，首读 null 不重传。
+>
+> ③ **坑 634 跨引：worker 模型 1017 别名整条 HTTP 400。** 真实 CLI 实测切
+> `auto/deepseek-v4.1-flash[1m]` 并换新会话，详见 linuxdo-daily v16.34.0 坑 634。
+>
 > **🔴 v3.122.0 核心改进（2026-12-05 1135 期实跑：4:3 卡缩略图选择 / 草稿身份核验 / 跨窗登录恢复，坑 630-632）**
 >
 > 1135 期：7 场景 / 成片 **7.21 MB / 106.8 s / 1920×1080**，锚点 77.509 s（ratio **0.7256**）。
@@ -104,6 +127,10 @@ version: 3.122.0
 > 180 秒节拍继续。1135 00:48→07:47 实测：CDP 确认 `/platform/post/create`（「视频号助手」）→
 > 持 `state.lock` 清 block、归档 `BLOCKED.json`、写 `channels-login-recovered.json` → tick 同
 > session 只补 channels。恢复后先核日报草稿身份（坑 631），再补 4:3/capture。
+> **1136 增补（坑 632）**：恢复前的权威只读验收 = `/platform` 渲染账号名（1136：Youngs羊示 /
+> 视频号ID sphzVqOMKOIP9rP）+ `/platform/post/create` wujie `shadow_nodes>20`、`editable>0`、
+> `login_ui=false`（1136 实测 2611 节点 / 24 可编辑）；不要只看 URL 或标题「视频号助手」。
+> 清 block 后 tick 同 session 只补 channels，其余四平台回执不动。
 >
 > ④ **附：rainflow 502 时的端点降级。** 1133 期生成阶段 rainflow 持续 502（`error code: 502`），
 > 封面与场景脚本在**日志记录真实失败后**把 prism 提前并降级成功；这是契约允许的「真实失败才切 prism」。
@@ -398,6 +425,8 @@ version: 3.122.0
 > **1135 增补（坑 630）**：上传后必须点选弹窗内「上传封面」缩略图（实测 48×63），等 4:3 预览
 > （720×540/640×480）出现后再点一次「确认」；只上传后直接确认会一直回读 720×405。
 > `.horizon-img-wrap` 只用于重开回读，编辑按钮是 `.horizon-cover-wrap .edit-btn`。
+> **1136 增补（坑 630）**：1136 按「点选上传封面缩略图 → 等 4:3 预览 → 单次确认」一次保存成功，
+> 重开回读 `720×540`；capture 的 `horizon_card_size`/`topic_chips` 仍需轮询，首读 null 不重传。
 >
 > ③ **坑 562：视频号描述话题不是「写了 # 就算」；误点 #话题 会把选区包成 topic chip。**
 > 1128 期描述末尾 `#今日羊报AI …` 是纯文本；点 `#话题` 时若光标有选区，会把第一句整句包成
@@ -8430,6 +8459,25 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.123.0 (2026-12-06) — 1136 期实跑：登录恢复权威验收 / 4:3 卡一次落盘 / 1017 模型别名切换（坑 632/630 增补、linuxdo 坑 634）
+
+**实测数据（DATE=2026-12-06）**
+- 7 场景 / 成片 **7.96 MB / 117.9 s / 1920×1080**，锚点 88.783 s（ratio **0.7531**）
+- 五平台 verified：公众号 `100002402` / 知乎 `2112717639864803922` / B站 `4222370` /
+  抖音 `v0200fg10000dca4jpfog65lmoat3k0g` /
+  视频号 `export/UzFfBgAAxNOAZGMmakr3kszT4DCaCaYXvQLlkwKOXyiYlQZk_A`
+- 01:37 视频号四探针全 `login.html` 粘性 block → 用户扫码 → 07:08 权威验收后清 block →
+  07:21:50 DONE
+
+**增补（v3.123.0）**
+- **坑 632 增补：权威验收看账号名 + wujie 表单。** `/platform` 渲染「Youngs羊示 / 视频号ID
+  sphzVqOMKOIP9rP」+ `/platform/post/create` wujie `shadow_nodes=2611`、`editable=24`、
+  `login_ui=false`；不要只看 URL/标题。清 block 后同 session 只补 channels。
+- **坑 630 增补：4:3 卡一次成功。** 点选上传封面缩略图 → 等 4:3 预览 → 单次确认；1136 一次保存
+  重开回读 `720×540`。capture 仍需轮询，首读 null 不重传。
+- **坑 634 跨引：1017 别名整条 HTTP 400。** 真实 CLI 实测 `auto/deepseek-v4.1-flash[1m]` 可用，
+  改 `WORKER_MODEL` + 换新会话；详见 linuxdo-daily v16.34.0 坑 634。
 
 ### v3.122.0 (2026-12-05) — 1135 期实跑：4:3 卡缩略图选择 / 草稿身份核验 / 跨窗登录恢复（坑 630-632）
 
