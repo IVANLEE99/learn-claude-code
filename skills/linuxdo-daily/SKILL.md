@@ -16,7 +16,7 @@ version: 16.35.0
 > 22:35 触发 → **04:00:14 DONE**。五平台 verified：公众号 `100002422` /
 > 知乎 `2113113788920640661` / B站 `4227269` /
 > 抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
-> 视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`。
+> 视频号 `export/UzFfBgAAxKiBAGo-Rjv2kszT4DCaovUFFhQka0fvBqKd3pTAZQ`。
 >
 > ① **坑 635：上游网关 405「三水公益站: a web page, not an API reply」会把 worker 瞬间打成
 > 4 行流，不是模型/会话故障。**
@@ -26,6 +26,15 @@ version: 16.35.0
 > **修法：不要换模型、不要清 session、不要重建 pipeline**——这是网关瞬时错误，调度器按退避重试即可；
 > 与坑 634 的 400「Модель недоступна」区分：400 是模型不可用需换别名，405 是上游网页/路由错误需等待。
 > 若 405 持续 >2h，先确认代理网关本身，不要盲目改 `WORKER_MODEL`。
+>
+> ② **坑 636：视频号 `CH_UPLOAD_OK` + capture 全绿仍不是持久化证据；DONE 后草稿仍可能从列表消失。**
+> 1137 原 draft `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg` 在 04:00 DONE 时
+> capture/receipt 全 verified；13:46 用户反馈草稿列表没有它，只读 `get_draft_list` 确认 ours=0
+> （仅 2 条旧稿）。处置：只读确认后重跑 channels_upload（预检 0 重复 → 上传 → 保存后轮询
+> `total=3 ours=1` → `CH_UPLOAD_OK`），再补 4:3 卡并重开回读 cover 540×720 / horizon 720×540 /
+> chips 6 / desc 逐字；更新 `upload-status` 的 `draft_id` + `previous_draft_id` + `reuploaded_at`，
+> **不改 scheduler state / DONE / 原 upload_channels 阶段证据**。草稿持久化只认 `get_draft_list`
+> 按精确 desc 找到 ours=1。
 >
 > **🔴 v16.34.0 核心改进（2026-12-06 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单，坑 634、633 增补、554/555 增补）**
 >
@@ -2472,7 +2481,7 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 - 22:35 触发 → **04:00:14 DONE**
 - 五平台：公众号 `100002422` / 知乎 `2113113788920640661` / B站 `4227269` /
   抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
-  视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`
+  视频号 `export/UzFfBgAAxKiBAGo-Rjv2kszT4DCaovUFFhQka0fvBqKd3pTAZQ`
 
 **新坑（v16.35.0）**
 - **坑 635：上游 405 网关瞬时错误。** 1137 共 18 个 worker，17 个以
@@ -2480,6 +2489,10 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
   秒退（stream 仅 system init + 一行 error）；worker-18 恢复后完成 17 stage。
   **不要换模型、不要清 session、不要重建 pipeline**；与坑 634 的 400「Модель недоступна」区分：
   400 换别名，405 等网关恢复。若持续 >2h 先查代理网关本身。
+- **坑 636：DONE 后视频号草稿仍可能消失。** 1137 04:00 DONE 时 capture/receipt 全 verified；
+  13:46 用户反馈草稿列表没有，只读 `get_draft_list` 确认 ours=0（仅 2 条旧稿）。只读确认后重传，
+  保存后轮询 `total=3 ours=1`；更新 `upload-status` 的 `draft_id`/`previous_draft_id`/`reuploaded_at`，
+  不改 scheduler state / DONE / 原阶段证据。`CH_UPLOAD_OK` 与 capture 都不是持久化证据。
 
 ### v16.34.0 (2026-12-06) — 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单（坑 634、633/554/555 增补）
 

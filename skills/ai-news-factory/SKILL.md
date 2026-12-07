@@ -13,7 +13,7 @@ version: 3.124.0
 > 1137 期：7 场景 / 成片 **8.48 MB / 117.45 s / 1920×1080**，锚点 93.423 s（ratio **0.7954**）。
 > 五平台 verified：公众号 `100002422` / 知乎 `2113113788920640661` / B站 `4227269` /
 > 抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
-> 视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`。
+> 视频号 `export/UzFfBgAAxKiBAGo-Rjv2kszT4DCaovUFFhQka0fvBqKd3pTAZQ`。
 > 视频号 cover `540×720` / horizon `720×540` / chips 6 个；知乎 chips=`密码学/人工智能/大模型`
 > （publish 的 `OpenAI` 未落 chip）。22:35 触发 → **04:00:14 DONE**；期间 17/18 worker 被上游 405
 > 网关错误秒退，worker-18 恢复完成。
@@ -25,6 +25,12 @@ version: 3.124.0
 > ② **坑 556/557 增补：publish topics 可能落不成 chip，平台自动带入其他话题。**
 > 1137 的 `OpenAI` 未落成 chip，编辑器自动带入 `密码学/人工智能/大模型`（硬上限 3）；
 > 不重传/不重建草稿，把「publish 话题未落 chip、当前 chips=…」写进 `nonpersistent_fields`，发布前人工调整。
+>
+> ③ **坑 636：DONE 后视频号草稿仍可能消失；`CH_UPLOAD_OK` + capture 不是持久化证据。**
+> 1137 原 id 在 DONE 后从 `get_draft_list` 消失（ours=0，仅 2 条旧稿）；13:46 只读确认后重传新 id
+> `export/UzFfBgAAxKiBAGo-Rjv2kszT4DCaovUFFhQka0fvBqKd3pTAZQ`，保存后轮询 `total=3 ours=1`，
+> 再补 4:3 卡并重开回读（cover 540×720 / horizon 720×540 / chips 6 / desc 逐字）；更新
+> `upload-status` 的 `draft_id`/`previous_draft_id`/`reuploaded_at`，不改 DONE/阶段证据。
 >
 > **🔴 v3.123.0 核心改进（2026-12-06 1136 期实跑：登录恢复权威验收 / 4:3 卡一次落盘 / 1017 模型别名切换，坑 632/630 增补、linuxdo 坑 634）**
 >
@@ -8486,7 +8492,7 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 - 7 场景 / 成片 **8.48 MB / 117.45 s / 1920×1080**，锚点 93.423 s（ratio **0.7954**）
 - 五平台 verified：公众号 `100002422` / 知乎 `2113113788920640661` / B站 `4227269` /
   抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
-  视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`
+  视频号 `export/UzFfBgAAxKiBAGo-Rjv2kszT4DCaovUFFhQka0fvBqKd3pTAZQ`
 - 视频号 cover `540×720` / horizon `720×540` / chips 6 个；知乎 chips=`密码学/人工智能/大模型`
 - 22:35 触发 → 04:00:14 DONE；17/18 worker 被上游 405 网关错误秒退，worker-18 恢复完成
 
@@ -8495,6 +8501,9 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
   `API Error: 405 三水公益站...`；不要换模型/清 session/重建，等退避重试。详见 linuxdo v16.35.0。
 - **坑 556/557 增补：publish topics 可能落不成 chip。** 1137 `OpenAI` 未落，平台自动带入
   `密码学/人工智能/大模型`（上限 3）；写 `nonpersistent_fields`，不重传/不重建，发布前人工调整。
+- **坑 636：DONE 后视频号草稿仍可能消失。** 1137 原 id 在 DONE 后从 `get_draft_list` 消失
+  （ours=0）；13:46 只读确认后重传新 id，保存后轮询 `total=3 ours=1`；更新 `upload-status` 的
+  `draft_id`/`previous_draft_id`/`reuploaded_at`，不改 DONE/阶段证据。
 
 ### v3.123.0 (2026-12-06) — 1136 期实跑：登录恢复权威验收 / 4:3 卡一次落盘 / 1017 模型别名切换（坑 632/630 增补、linuxdo 坑 634）
 
