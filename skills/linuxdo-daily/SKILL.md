@@ -1,13 +1,32 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.34.0
+version: 16.35.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.34.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.35.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.35.0 核心改进（2026-12-07 1137 期实跑：上游 405 网关瞬时错误 / 17 次重试后恢复，坑 635）**
+>
+> 1137 期（DATE=2026-12-07）：Source A **2218** / B **624** → 队列 **328** → daily **310**
+> （328 全含正文、**0 永久缺失**、`gone_ids=[]`，二次过滤 18）。报告 md 13.7 KB / press 3.9 KB /
+> PDF 749 KB；成片 **8.48 MB / 117.45 s / 1920×1080**，锚点 93.423 s（ratio **0.7954**）。
+> 22:35 触发 → **04:00:14 DONE**。五平台 verified：公众号 `100002422` /
+> 知乎 `2113113788920640661` / B站 `4227269` /
+> 抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
+> 视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`。
+>
+> ① **坑 635：上游网关 405「三水公益站: a web page, not an API reply」会把 worker 瞬间打成
+> 4 行流，不是模型/会话故障。**
+> 1137 从 22:35 到 04:00 共 18 个 worker，17 个以
+> `API Error: 405 三水公益站: a web page, not an API reply: “405 Not Allowed” (HTTP 405)` 退出
+> （stream 只有 system init + 一行 error，无工具调用）；worker-18 恢复后完成全部 17 stage。
+> **修法：不要换模型、不要清 session、不要重建 pipeline**——这是网关瞬时错误，调度器按退避重试即可；
+> 与坑 634 的 400「Модель недоступна」区分：400 是模型不可用需换别名，405 是上游网页/路由错误需等待。
+> 若 405 持续 >2h，先确认代理网关本身，不要盲目改 `WORKER_MODEL`。
+>
 > **🔴 v16.34.0 核心改进（2026-12-06 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单，坑 634、633 增补、554/555 增补）**
 >
 > 1136 期（DATE=2026-12-06）：Source A **2219** / B **625** → 队列 **397** → daily **373**
@@ -139,6 +158,8 @@ version: 16.34.0
 > **1136 增补（坑 634）**：1017 别名当天整条返回 `HTTP 400 ... Модель ... недоступна`，这是真实
 > 不可用而非 `unrecognized_model` 告警；真实 CLI 实测 `auto/deepseek-v4.1-flash[1m]` 返回 `MODEL_OK`，
 > 改 `WORKER_MODEL` 并换新会话后恢复。不要把 pit 611 文案里的旧别名当运行值。
+> **1137 增补（坑 635）**：`API Error: 405 ... a web page, not an API reply` 是网关瞬时错误
+> （1137 17/18 次）；worker stream 只有 system init + error，不要换模型/清 session，等调度器退避重试。
 >
 > **🔴 v16.30.0 核心改进（2026-12-02 1132 期实跑：祝福硬门禁 / 卡死回收失效 / 死代码断言，坑 608-610）**
 >
@@ -2440,6 +2461,25 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.35.0 (2026-12-07) — 1137 期实跑：上游 405 网关瞬时错误 / 17 次重试后恢复（坑 635）
+
+**实测数据（DATE=2026-12-07）**
+- Source A **2218** / B **624** → 队列 **328** → daily **310**
+  （328 全含正文、**0 永久缺失**、`gone_ids=[]`、二次过滤 18）
+- 报告 md **13.7 KB** / press 3.9 KB / PDF **749 KB**；成片 **8.48 MB / 117.45 s / 1920×1080**，
+  锚点 93.423 s（ratio **0.7954**）
+- 22:35 触发 → **04:00:14 DONE**
+- 五平台：公众号 `100002422` / 知乎 `2113113788920640661` / B站 `4227269` /
+  抖音 `v0200fg10000dcarimfog65s41v6mvd0` /
+  视频号 `export/UzFfBgAAxLSBbCtjMUH2kszT4DCaRo1DNVG--peV-wQjefkPMg`
+
+**新坑（v16.35.0）**
+- **坑 635：上游 405 网关瞬时错误。** 1137 共 18 个 worker，17 个以
+  `API Error: 405 三水公益站: a web page, not an API reply: “405 Not Allowed” (HTTP 405)`
+  秒退（stream 仅 system init + 一行 error）；worker-18 恢复后完成 17 stage。
+  **不要换模型、不要清 session、不要重建 pipeline**；与坑 634 的 400「Модель недоступна」区分：
+  400 换别名，405 等网关恢复。若持续 >2h 先查代理网关本身。
 
 ### v16.34.0 (2026-12-06) — 1136 期实跑：1017 模型别名 400 / 排队 tick 穿透 manual_hold / 单缺失帖 9 证据清单（坑 634、633/554/555 增补）
 
