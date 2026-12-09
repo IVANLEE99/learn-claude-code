@@ -220,7 +220,27 @@ bash ~/.claude/skills/gen-img/scripts/gen-img.sh "一只戴墨镜的猫"
 
 ---
 
-### 13. post-to-img — 帖子/长文 → 手账信息图
+### 13. whisper-asr — 本地离线语音转文字
+
+| 属性 | 说明 |
+|------|------|
+| **功能** | whisper.cpp + Metal GPU 本地转写，音频 → 文本 + SRT 字幕，可整理成对话稿 |
+| **触发关键词** | 语音转文字、录音转文字、转写、转录、听写、字幕、srt、transcribe、whisper |
+| **隐私** | 全程本地运行，音频不上传云端 |
+| **性能** | 27 分钟录音约 5 分钟（M 系列芯片） |
+| **详细文档** | [whisper-asr/README.md](whisper-asr/README.md) |
+
+```bash
+# 首次安装（编译 + 下载模型）
+~/.claude/skills/whisper-asr/scripts/install_whisper.sh
+
+# 转写
+~/.claude/skills/whisper-asr/scripts/transcribe.sh 录音.m4a ./out "领域提示词"
+```
+
+---
+
+### 14. post-to-img — 帖子/长文 → 手账信息图
 
 | 属性 | 说明 |
 |------|------|
@@ -261,6 +281,7 @@ bash ~/.claude/skills/post-to-img/scripts/run_gen.sh \
 | security-review | 代码 | `/security-review` | 安全相关 | 安全检查 |
 | gen-img | 媒体 | 脚本 / 自然语言 | 画图/生图 | 文生图 |
 | post-to-img | 媒体 | 脚本 / 自然语言 | 帖子生图/手账海报 | 长文→信息图 |
+| whisper-asr | 媒体 | 脚本 / 自然语言 | 录音转文字/转写 | 音频→文本+字幕 |
 
 ---
 
