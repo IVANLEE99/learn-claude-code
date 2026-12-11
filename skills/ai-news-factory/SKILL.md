@@ -1,13 +1,43 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.124.0
+version: 3.125.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.124.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.125.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.125.0 核心改进（2026-12-11 1141 期实跑：解封后首段空转 / 祝福禁用清单与常量漂移 / 上传前双道只读验收，坑 637、520/614 与 619 增补）**
+>
+> 1141 期：7 场景 / 成片 **7.72 MB / 115.96 s / 1920×1080**，锚点 85.87 s（ratio **0.7405**）；
+> 封面 1536×1152 / 1152×1536。五平台 verified：公众号 `100002477` /
+> 知乎 `2114606190089065805` / B站 `4247066` / 抖音 `v0300fg10000dcdih1vog65rof2buu50` /
+> 视频号 `export/UzFfBgAAxKCBPFJgcRL9kszT4DCavPshFcfVhmXNUcwdSw3BQQ`。
+> 06:35 视频号四探针全 302 落粘性 `login_required`（16/17 stage done、DONE 不落）；06:57 用户扫码 →
+> 权威只读验收 → 清 block → 07:24:00 DONE。
+>
+> ① **坑 520/614 增补：清掉粘性 block 后起的第一个 worker 常只复验状态就退出。**
+> 1141 attempt 2 只跑了 2 条只读 Bash（读 scheduler status、校验 content.json sha256），吐一句
+> 「Block 已被 operator 清除」就以 `success` 退出，`upload_channels` 未动、`evidence/` 无新文件。
+> **不要**据此判故障或起第二个 worker：确认 `job.busy=False` 后把 `next_retry_epoch` 置 0 再 tick，
+> next attempt 会真正派生上传脚本（1141 attempt 3 在 13 分钟内完成视频号）。
+> 与坑 614（压缩边界）的区别：那是上下文摘要结束，这是解封后「先重读环境再动手」的显式需求。
+>
+> ② **坑 637：祝福的「更早禁用」枚举必须与三个常量同源。** 1141 派生时 prompts 禁止的是
+> 1138「十二月风冷…」/1137「十二月天寒…」，而 `PREV/OLDER/OLDEST` 已滚到 1140/1139/1138——
+> 真正会被控制器拒绝的 1139 句不在文案里，已滚出窗口的 1137 句反而被禁。
+> **修法**：派生器滚动三常量时同步重写 prompts 的「更早」枚举，并在 `validate()` 双向断言。
+> 详见 linuxdo-daily v16.36.0 坑 637。
+>
+> ③ **坑 619 增补：视频号上传前做两道独立的 `/platform/post/create` 只读验收。**
+> 1141 在上传脚本开跑前落 `channels-postcreate-verify-1141.json` 与 `verify2` 两份证据
+> （wujie iframe 内可编辑控件数、非登录页），上传过程另写 `channels-upload-note.json`。
+> 这让「解封后到底能不能动手」有机器可查的两次独立确认，而不是只看一次探针。
+> 权威验收口径不变：复用已有 `/platform` 标签水合 → 同标签进 `/platform/post/create` →
+> wujie（`micro/content/post/create`）内 contenteditable/textarea > 0。
+> 本期 4:3 分享卡重开回读 **720×540**、竖封面回读 **540×720**，均按坑 561/564/608/618 写 `nonpersistent_fields`。
+>
 > **🔴 v3.124.0 核心改进（2026-12-07 1137 期实跑：上游 405 重试恢复 / 知乎话题自动带入，坑 635 跨引、556/557 增补）**
 >
 > 1137 期：7 场景 / 成片 **8.48 MB / 117.45 s / 1920×1080**，锚点 93.423 s（ratio **0.7954**）。
@@ -120,6 +150,10 @@ version: 3.124.0
 > 仅 upload_channels；用户 05:45 扫码后按坑 619 先验 `/platform/post/create` 可编辑表单，
 > 持 `1134-state.lock` 清 block、`status=interrupted`、删 `BLOCKED.json`，tick `START downstream`
 > 恢复原 session，只补视频号，05:52:43 DONE。其余四平台回执未动、未重传。
+> **1141 增补**：清 block **不要手改 JSON**——用调度器自己的 `Controller.mutate()`（它内部持
+> `<issue>-state.lock`）在同一个事务里把 `blocked` 置 None、`status` 置 `interrupted`，并把
+> `BLOCKED.json` 改名成 `-BLOCKED.cleared.json` 而非删除，留痕可审计。
+> 另外解封后首段 worker 大概率只复验状态就退出（坑 520/614 增补），清零退避再 tick 即可。
 >
 > **🔴 v3.120.0 核心改进（2026-12-03 1133 期实跑：抖音合集误选 / 视频号竖封面回读 540×720 / 登录恢复验收，坑 617-619）**
 >
@@ -8485,6 +8519,27 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.125.0 (2026-12-11) — 1141 期实跑：解封后首段空转 / 祝福枚举漂移 / 上传前双道只读验收（坑 637、520/614 增补、619 增补）
+
+**实测数据（DATE=2026-12-11）**
+- 7 场景 / 成片 **7,722,716 B / 115.96 s / 1920×1080**，锚点 85.87 s（ratio **0.7405**）
+- 封面 horizontal 1536×1152 / vertical 1152×1536（1.67 MB / 1.66 MB，06:07 新生成）
+- 五平台 verified：公众号 `100002477` / 知乎 `2114606190089065805` / B站 `4247066` /
+  抖音 `v0300fg10000dcdih1vog65rof2buu50` /
+  视频号 `export/UzFfBgAAxKCBPFJgcRL9kszT4DCavPshFcfVhmXNUcwdSw3BQQ`
+- 视频号 cover 回读 `540×720`、4:3 回读 `720×540`；知乎 chips=`人工智能/大模型`（publish 的 AI Agent 未落，已披露）
+- 05:00 触发 → 07:24:00 DONE；06:35 视频号 login_required → 06:57 用户扫码 → 07:24 收口
+
+**增补（v3.125.0）**
+- **坑 520/614 增补：解封后首段 worker 只复验状态就退出。** 1141 attempt 2 两条只读 Bash 后
+  `success` 退出、无新产物；确认 `job.busy=False` 后清零 `next_retry_epoch`，attempt 3 正常完成。
+  不要起第二个 worker、不要清 session、不要据此升级人工。
+- **坑 637：祝福「更早禁用」枚举与 PREV/OLDER/OLDEST 必须同源。** 1141 派生发现的文案/常量漂移
+  已在 linuxdo-daily v16.36.0 落地修法；两期 skill 都要求派生器 `validate()` 双向断言。
+- **坑 619 增补：视频号上传前做两道 `/platform/post/create` 只读验收 + 上传过程笔记。**
+  证据文件名 `channels-postcreate-verify-<issue>.json` / `verify2` / `channels-upload-note.json`。
+- **坑 636 复验**：1141 DONE 后未出现草稿消失；`get_draft_list` 回读 ours=1，口径保持。
 
 ### v3.124.0 (2026-12-07) — 1137 期实跑：上游 405 重试恢复 / 知乎话题自动带入（坑 635 跨引、556/557 增补）
 
