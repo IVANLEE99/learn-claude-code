@@ -1,13 +1,30 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.125.0
+version: 3.126.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.125.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.126.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.126.0 核心改进（2026-12-12 1142 期实跑：双十二节日祝福并入单条 blessing_line / 视频号解封量化验收 / 跨期触发日期，坑 640、619 增补）**
+>
+> 1142 期（DATE=2026-12-12）：7 场景 / 成片 **7,303,884 B / 115.88 s / 1920×1080**，锚点 88.769 s
+> （ratio **0.766**）；封面 1536×1152 / 1152×1536；审核清单十项 PASS。五平台 verified：公众号
+> `100002489` / 知乎 `2114905055115613166` / B站 `4251807` /
+> 抖音 `v0200fg10000dce3sanog65l2lmsfgg0` / 视频号 `export/UzFfBgAAxK6BfD8eKjX8kszT4DCaCVEH6dGffED-0vdlZOxbAw`。
+> 02:18 四探针全 302 落粘性 `login_required`；07:2x 用户告知已登录 → 量化验收 → 只补 channels → 07:48:29 DONE。
+>
+> ① **坑 640：节日祝福（双十二/双十一）并进既有单条 `blessing_line`，不要新增 AUDIT_ITEMS，也不要另开第二条祝福。**
+> 同一句自然含「双十二」恰 1 次，自动继承「报告恰 1 次 / content scene1 text+voiceover / 公众号+知乎正文 /
+> press 零命中 / 与上期三句不重复」五条机器校验；控制器加 `'双十二' not in blessing → Refusal(3)`。
+> ② **坑 619 增补：视频号解封的最小量化判据**——`/platform` 水合 → 同标签 `/platform/post/create` →
+> wujie iframe `inputs + contenteditable > 0`（1142 实测 **24**）且无 login 跳转 = `LOGGED_IN`；
+> 证据固定写 `evidence/channels-login-accept-<issue>.json`。
+> ③ **坑 638 跨引**：报告日与触发日分属两天时（report 12-12 / trigger 12-11 22:35），视频侧所有
+> 日期断言只针对报告日；派生的日期审计口径见 linuxdo-daily v16.37.0。
+>
 > **🔴 v3.125.0 核心改进（2026-12-11 1141 期实跑：解封后首段空转 / 祝福禁用清单与常量漂移 / 上传前双道只读验收，坑 637、520/614 与 619 增补）**
 >
 > 1141 期：7 场景 / 成片 **7.72 MB / 115.96 s / 1920×1080**，锚点 85.87 s（ratio **0.7405**）；
@@ -189,6 +206,10 @@ version: 3.125.0
 > 视频号ID sphzVqOMKOIP9rP）+ `/platform/post/create` wujie `shadow_nodes>20`、`editable>0`、
 > `login_ui=false`（1136 实测 2611 节点 / 24 可编辑）；不要只看 URL 或标题「视频号助手」。
 > 清 block 后 tick 同 session 只补 channels，其余四平台回执不动。
+> **1142 增补（坑 619，最小量化判据）**：`/platform` 水合 → 同标签 `/platform/post/create` →
+> wujie iframe 内 `input + textarea + [contenteditable=true] > 0`（1142 实测 **24**）且无 `login.html`
+> 跳转 = `LOGGED_IN`。证据固定写 `evidence/channels-login-accept-<issue>.json`（含 `verdict`），
+> 脚本放 `news-pipeline/<date>/scripts/channels_accept_<issue>.py`；清 block 只走 `Controller.mutate`。
 >
 > ④ **附：rainflow 502 时的端点降级。** 1133 期生成阶段 rainflow 持续 502（`error code: 502`），
 > 封面与场景脚本在**日志记录真实失败后**把 prism 提前并降级成功；这是契约允许的「真实失败才切 prism」。
@@ -8519,6 +8540,31 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.126.0 (2026-12-12) — 1142 期实跑：双十二节日祝福并入单条 blessing_line / 视频号解封量化验收（坑 640、619 增补）
+
+**实测数据（DATE=2026-12-12）**
+- 7 场景 / 成片 **7,303,884 B / 115.88 s / 1920×1080**，锚点 88.769 s（ratio **0.766**）
+- 封面 horizontal 1536×1152 / vertical 1152×1536；审核清单十项 PASS（含第 10 项祝福落位）
+- 五平台 verified：公众号 `100002489` / 知乎 `2114905055115613166` / B站 `4251807` /
+  抖音 `v0200fg10000dce3sanog65l2lmsfgg0` /
+  视频号 `export/UzFfBgAAxK6BfD8eKjX8kszT4DCaCVEH6dGffED-0vdlZOxbAw`
+- 视频号 cover 回读 `540×720`、4:3 回读 `720×540`、draft list `ours=1`
+- 02:18 四探针全 302 → 07:2x 用户告知已登录 → 07:48:29 DONE
+
+**增补（v3.126.0）**
+- **坑 640：节日祝福并进单条 `blessing_line`。** 1142 报告日 2026-12-12 是双十二，用户要求「加上双十二祝福」。
+  正确做法：祝福句本身同时承担「12 月祝福」与「双十二祝福」，同一句自然含「双十二」恰 1 次；
+  `AUDIT_ITEMS` 仍十项，控制器只加 `if '双十二' not in blessing: raise Refusal(3, ...)`。
+  **反例**：另开第二条节日祝福会与 `blessing_line` 的「报告全文恰 1 次 / press 零命中 / 与上期去重」冲突，
+  直接 Refusal。文案仍禁价格、折扣、购物车、促销、带货（1111 期双十一同口径）。
+- **坑 619 增补：视频号解封的量化判据与固定证据名。** 复用已有标签：`/platform` 水合 → 同标签
+  `/platform/post/create` → 在 wujie iframe 内统计 `input + textarea + [contenteditable=true]`，
+  `>0` 且无 `login.html` 跳转 = `LOGGED_IN`（1142 实测 **24** 个控件；1136 实测 2611 节点 / 24 可编辑）。
+  证据固定写 `evidence/channels-login-accept-<issue>.json`（`verdict` 字段必填），脚本放
+  `news-pipeline/<date>/scripts/channels_accept_<issue>.py`。清 block 只走 `Controller.mutate`。
+- **坑 520/614 复验**：1142 解封后 attempt 2 未空转，写脚本→上传→存草稿→回读一次收口；该坑仍保留，
+  判据不变（`last_exit==0` + stage 未变 + `evidence/` 无新文件 = spin）。
 
 ### v3.125.0 (2026-12-11) — 1141 期实跑：解封后首段空转 / 祝福枚举漂移 / 上传前双道只读验收（坑 637、520/614 增补、619 增补）
 

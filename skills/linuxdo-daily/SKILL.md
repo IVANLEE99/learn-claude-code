@@ -1,13 +1,34 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.36.0
+version: 16.37.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.36.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.37.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.37.0 核心改进（2026-12-12 1142 期实跑：前一日 22:35 触发的派生日期审计 / 双十二祝福并入单条 blessing_line / arm 前清跨期 lock，坑 638-640、519/515 与 632 增补）**
+>
+> 1142 期（DATE=2026-12-12，**触发 2026-12-11 22:35:00**，epoch 1796999700，用户原话「我的意思是今晚 10:35 才执行」）：
+> Source A **2220** / B **609** → 覆盖 **valid=491/491、0 error、0 永久缺失**，二次过滤 42 → daily **449**。
+> 报告 md 14,523 B / press 3,615 B / PDF 771,963 B（4 页）；成片 **7,303,884 B / 115.88 s / 1920×1080**，
+> 锚点 88.769 s（ratio **0.766**）；封面 1536×1152 / 1152×1536；**07:48:29 DONE**。五平台 verified：
+> 公众号 `100002489` / 知乎 `2114905055115613166` / B站 `4251807` /
+> 抖音 `v0200fg10000dce3sanog65l2lmsfgg0` / 视频号 `export/UzFfBgAAxK6BfD8eKjX8kszT4DCaCVEH6dGffED-0vdlZOxbAw`。
+>
+> ① **坑 638：滚动派生器时「触发日 == 上一期报告日」会让日期审计误杀合法触发串。** 1141 是**同日触发**
+> （报告 12-11、触发 12-11 05:00），1142 是**前一日 22:35 触发**（报告 12-12、触发 12-11 22:35）。
+> 机械滚动 1141 派生器后，模板里的 `assert '2026-12-11' not in text`（本意「上一期报告日必须消失」）
+> 会直接打死 1142 唯一的合法触发串。**修法**：把该断言改成「该日期只允许紧跟 `T22:35:00` / ` 22:35:00`」。
+> ② **坑 639（坑 475 强制化）：arm 之前必须先把上一期遗留的 `crawl-resource.lock.owner.json` mv 走。**
+> 1142 arm 时只确认「无 flock 持有者」却没先移走，22:38 首 tick 即 `identity: cold-start archive did not validate`。
+> ③ **坑 640：节日祝福（双十二/双十一）并进既有单条 `blessing_line`，不要新增 AUDIT_ITEMS。** 十项合同不变，
+> 只在 audit 证据上加 `'双十二' in blessing` 硬断言 + prompts 顶部新增需求块。
+> ④ **坑 519/515 增补：晚间 22:35 触发的 L3 窗口是 `*/3 22,23,0,…,12`**（排除建任务小时；22:01–22:34 预触发 WAIT）。
+> ⑤ **坑 632 增补：视频号解封的最小量化判据**——`/platform` 水合 → 同标签 `/platform/post/create` → wujie iframe
+> `inputs + [contenteditable] > 0`（1142 实测 24）且无 login 跳转，才算 `LOGGED_IN`。
+>
 > **🔴 v16.36.0 核心改进（2026-12-11 1141 期实跑：清晨 05:00 触发 / 祝福禁用清单与三常量漂移 / 解封后首段空转，坑 637、519/515 与 520/614 增补）**
 >
 > 1141 期（DATE=2026-12-11，**触发 05:00:00**，用户原话「明天天5:00执行」）：Source A **2220** / B **602** →
@@ -547,9 +568,13 @@ version: 16.36.0
 > **修法**：窗口用 `*/3 22-23,0-10`（次日 10:59 前仍能发现扫码阻塞），并且建完任务立刻看
 > `CronList` 的 next run——如果落在「现在」而不是今晚触发时刻，就是小时写错了。
 > 触发前空转的每一轮都是一次完整的会话请求，白烧 token 且污染日志。
-> **1141 增补（清晨触发）**：窗口起点 = `max(触发小时, 建任务小时+1)`。1141 夜间建任务、**05:00 触发**，
-> 窗口写 `*/3 5,6,…,21`（单段），首轮 05:01 即真实巡检；**00:00–04:59 无 cron，触发瞬间由 L1/L2
-> 的 180 秒常驻节拍接管**。触发落在 0–4 点时就不要再「排除当前小时」，因为那就是窗口本身。
+> **1141 增补（清晨触发）**：窗口起点 = **触发小时本身**，再从窗口里剔除「建任务小时」。
+> 1141 夜间建任务、**05:00 触发**，窗口写 `*/3 5,6,…,21`（单段），首轮 05:01 即真实巡检；
+> **00:00–04:59 无 cron，触发瞬间由 L1/L2 的 180 秒常驻节拍接管**。触发落在 0–4 点时就不要再「排除当前小时」，因为那就是窗口本身。
+> （不要写 `max(触发小时, 建任务小时+1)`：夜间建任务 + 清晨触发会算出 24，直接越界。）
+> **1142 增补（当晚 22:35 触发）**：白天建任务、**触发就在当晚**时，窗口起点就是触发小时本身
+> （`*/3 22,23,0,…,12`），22:01–22:34 是预触发只读 WAIT、22:37 起真实巡检；排除的只是**建任务小时**
+> （1142 为 13 点）。若触发在当天就已过（晚 arm），窗口照写，不要因为「现在已过触发」而改起点。
 >
 > ② **坑 520：worker「只读探测 + 只输出摘要」就退出，是空转，不是健康自愈。**
 > 1122 期 B 站被草稿箱上限挡住、用户清空草稿后，连续两轮 worker 各自只做只读诊断
@@ -697,6 +722,10 @@ version: 16.36.0
 > `data/archive/2026-11-15-prev-20261114_224100-*`）。
 > **预防**：新期号 arm 之前先清上一期遗留的 `crawl-resource.lock.owner.json`，并顺带确认 `1114-*.owner.json`
 > 这类上期锁 sidecar 不会被本期误读。
+> **1142 增补（坑 639）：这条预防必须做成 arm 前的强制四步，不能只写「预防」。** 1142 期只查了
+> `lsof` 就 arm，22:38 首 tick 再次落同一个 `identity` block。固定顺序：lsof(rc=1) → ps 无爬虫 →
+> `mv` sidecar 到 `data/archive/<上期>-stale-lock-owner-<ts>.json`（不删 lock inode）→ 才 arm。
+> 解 block 用 `Controller.mutate` 写脚本（`data/_unblock_<issue>.py`），不要手改 state JSON。
 >
 > ② **坑 476：CAP 写死 2200 与「现场推导」的规则互相矛盾，派生器会把字面量逐期复制。**
 > v16.8 已写「CAP = 32h 窗口所需行数 × 2，现场推导」，但 1115 期 `_fetch_lists_1115.mjs` 里仍是
@@ -2512,6 +2541,65 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.37.0 (2026-12-12) — 1142 期实跑：前一日 22:35 触发的日期审计 / 双十二祝福 / arm 前清跨期 lock（坑 638-640、519/515 与 632 增补）
+
+**实测数据（DATE=2026-12-12，触发 2026-12-11 22:35:00，epoch 1796999700）**
+- Source A **2220** / B **609** → 覆盖 **valid=491/491、0 error、0 永久缺失**；二次过滤 42 → daily **449**
+- 报告 md **14,523 B** / press **3,615 B** / PDF **771,963 B（4 页）**；成片 **7,303,884 B / 115.88 s / 1920×1080**，
+  锚点 88.769 s（ratio **0.766**）；封面 1536×1152 / 1152×1536；审核清单十项 PASS
+- 22:35 触发 → 23:1x 抓取收口 → 02:18 视频号四探针全 302 落粘性 `login_required` →
+  07:2x 用户告知已登录 → 权威验收 → 只补 `upload_channels` → **07:48:29 DONE**
+- 五平台：公众号 `100002489` / 知乎 `2114905055115613166` / B站 `4251807` /
+  抖音 `v0200fg10000dce3sanog65l2lmsfgg0` /
+  视频号 `export/UzFfBgAAxK6BfD8eKjX8kszT4DCaCVEH6dGffED-0vdlZOxbAw`
+- 祝福（本期实际句）「双十二夜里，愿我们把这一年的经验收好，手上的事稳稳落地，心里的问题慢慢有答案，我们接着看 AI 圈的新动静。」
+  四处落位，`_press.md` 零命中；tokens 无价格/折扣/购物车/促销/带货
+
+**新坑（v16.37.0）**
+- **坑 638：滚动派生器时「触发日 == 上一期报告日」会让日期审计误杀合法触发串。**
+  触发形态有两种：**同日触发**（1141：报告 12-11、触发 12-11 05:00）和**前一日触发**（1142：报告 12-12、
+  触发 12-11 22:35）。前者滚动到后者时，上一期的报告日恰好成为本期的触发日，模板里
+  `assert '<上期报告日>' not in text` 会打死唯一合法触发串。
+  **修法（写进 `_derive_<issue>.py`）**：把「上一期日期必须消失」换成「该日期只允许作为触发串出现」：
+  ```python
+  for m in re.finditer('2026-12-11', text):
+      suffix = text[m.end():m.end() + 9]
+      assert suffix.startswith('T22:35:00') or suffix.startswith(' 22:35:00'), ...
+  ```
+  同时保留正确的替换顺序：**先占位保护 trigger ISO/SP/tuple → CUTOFF → BASE → epoch → 通用日期 →
+  schema/环境前缀 → 期号 → 最后放回新触发串**；`('Allowed before OR after 05:00', 'Allowed before OR after 22:35')`
+  的 LHS 必须是**源期**的触发小时（1141=05:00），不是更早一期的 11:35（机械滚动会把 LHS 一起滚错）。
+- **坑 639（坑 475 强制化）：arm 之前必须先把上一期遗留的 `crawl-resource.lock.owner.json` 移走。**
+  1142 arm 时只跑了 `lsof`（rc=1，无 flock 持有者）就 arm，没有先 `mv`；22:38 首个 tick 冷启动归档
+  直接 `rc=3 LOCK metadata identity refusal: crawl-resource.lock`，落 `identity` 粘性 block。
+  **建设流程固定四步（顺序不可换）**：
+  1) `lsof data/logs/crawl-resource.lock`（期望 rc=1）；
+  2) `ps` 确认无 `_crawl_*` / `_resume_lock_*` 活跃爬虫；
+  3) `mv data/logs/crawl-resource.lock.owner.json data/archive/<上期>-stale-lock-owner-<ts>.json`（**不删 lock inode**）；
+  4) 才 `bash data/_arm_<issue>.sh --wait-only`。
+  **解 block 只走 `Controller.mutate`**（写一个 `data/_unblock_<issue>.py` 调 `c.mutate(fn)` 置 `blocked=None`、
+  `status='interrupted'`、填 `unblocked_by/from`），**不要手改 state JSON**；随后把 `1142-BLOCKED.json`
+  改名为 `.cleared.json`，再 tick。
+- **坑 640：节日祝福（双十二/双十一）并进既有单条 `blessing_line`，不要新增 AUDIT_ITEMS。**
+  1142 报告日 2026-12-12 是双十二，用户要求「加上双十二祝福」。做法：
+  ① prompts 顶部新增「本期新增用户要求：加上双十二祝福」块（同一句自然含「双十二」恰 1 次，四处落位不变，
+  禁价格/折扣/购物车/促销/带货）；
+  ② 控制器 audit 阶段新增硬断言 `if '双十二' not in blessing: raise Refusal(3, ...)`；
+  ③ `AUDIT_ITEMS` 仍是十项（`december_blessing` 一项覆盖两项语义）。
+  **不要**为节日另开一条祝福语——`blessing_line` 的「报告全文恰 1 次 / press 零命中 / 与上期不逐字重复」
+  会与第二条祝福互相冲突。落地后控制器自动继承四处落位、press 零命中、三常量去重三条机器校验。
+- **坑 519/515 增补：晚间 22:35 触发的 L3 窗口。** 建任务在白天（如 13:xx）、触发在当晚 22:35 →
+  窗口 `*/3 22,23,0,1,2,3,4,5,6,7,8,9,10,11,12`（单段，排除建任务小时 13）。
+  22:01–22:34 每次 tick 都是预触发只读 WAIT，22:37 起真实巡检；13:00–21:59 无 cron，由 L1/L2 的
+  180 秒常驻节拍继续。**判据**：窗口起点 = `min(触发小时, 建任务小时+1)`；若触发就在建任务当晚，保留触发小时。
+  1142 因会话多次中断**未建 L3 cron**，全链路仍靠 L1/L2（ppid=1、180 s）按「每 3 分钟检查」收口 —— 
+  用户要求的是节拍而不是某个具体 cron，报告时如实说明即可。
+- **坑 632 增补：视频号解封的最小量化判据。** `news-pipeline/<date>/scripts/channels_accept_<issue>.py`：
+  先在同标签打开 `/platform` 水合（冷启动直开 `post/create` 会假跳 login，坑 596 同族），再同标签
+  `/platform/post/create`，统计 wujie iframe 内 `input + textarea + [contenteditable=true]` 数量；
+  `>0` 且无 `login.html` 跳转即 `LOGGED_IN`（1142 实测 **24** 个控件）。证据写
+  `evidence/channels-login-accept-<issue>.json` 并落 `verdict` 字段；不要把「浏览器里已有 /platform 标签」当登录证据（坑 619）。
 
 ### v16.36.0 (2026-12-11) — 1141 期实跑：清晨 05:00 触发 / 祝福禁用清单与三常量漂移 / 解封后首段空转（坑 637、519/515 与 520/614 增补）
 
