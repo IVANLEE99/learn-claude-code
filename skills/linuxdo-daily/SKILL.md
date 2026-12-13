@@ -1,13 +1,46 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.37.0
+version: 16.38.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.37.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.38.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.38.0 核心改进（2026-12-13 1143 期实跑：公众号+视频号双平台同时失效 / 永久缺失清单的证据一致性 / L3 双段日期钉死 cron / 制作脚本派生的哨兵顺序，坑 641-644）**
+>
+> 1143 期（DATE=2026-12-13，**触发 2026-12-12 22:35:00**，epoch 1797086100，用户原话「我的意思是今晚 10:35 才执行」）：
+> Source A **2218** / B **613** → 队列 **540** → 覆盖 **valid=538/540**，**2 条永久缺失**（`3350074` 出自
+> `batch_browser_8`、`3347348` 出自 `batch_browser_32`）→ 二次过滤 36 → daily **502**（502 全部含正文）。
+> 报告 md 14,273 B / press 4,744 B / PDF 769,431 B；成片 **7,913,254 B / 115.92 s / 1920×1080**，
+> 锚点 87.4363 s（ratio **0.7543**）；封面 1,674,857 B / 1,598,216 B（1536×1152 / 1152×1536）。
+> **02:11 公众号与视频号同时失效** → 07:39 双平台量化验收后持锁清 block → **07:54:47 DONE**。五平台 verified：
+> 公众号 `100002501` / 知乎 `2115266237404128617` / B站 `4256531` /
+> 抖音 `v0d00fg10000dceorrvog65ps4p3ne6g` / 视频号 `export/UzFfBgAAxNSAHBo-Xk_-kszT4DCav-WFdLeAG-X2aYLhmJSmhA`。
+>
+> ① **坑 641：公众号登录验收不能用「扫码」文本正则判失败，要认 token 钉住的首页三角。** 1143 解封时
+> 第一版验收脚本用 `/扫码登录|扫码/` 匹配正文，而**已登录**的 `cgi-bin/home?...token=` 首页正文里本来就有
+> 「扫码」字样（body_len 1386），直接误判 `LOGIN_WALL`，差一点让用户白扫第二次码。判据改为：
+> 「URL 带 `token=` + 不是 `/cgi-bin/loginpage` + 无 `.login__type__container__scan/.login_box/iframe[src*=login]`
+> + 左菜单出现 首页/草稿箱/发表记录」四条同时成立才 `LOGGED_IN`；文本正则只做辅助证据，永不单独否决。
+> ② **坑 642：永久缺失清单的每条证据必须携带完全相同的 error 字符串。** 1143 两个缺失 ID 的
+> `batch_browser_retry16.json` 是一条 `page.goto: net::ERR_CONNECTION_CLOSED`（传输错误），若图省事把
+> `retry0..9` 全列进去，控制器 `permanent_gone()` 会因「evidence contradicts claim」整单 `Refusal(3)`。
+> 正确做法：写清单前逐条 `json.load` 核对 `date==DATE` / 该 ID 恰 1 行 / 无 `title` / `error` 全等于
+> `empty_deleted_private_or_unloaded`，只挑连续一致的那几条（1143 用主批次 + `retry0..7` 共 9 条）。
+> ③ **坑 643：L3 巡检改用「双段 + 日期钉死」cron，彻底避开建任务当天白天空转。**
+> 1143 上午 10 点建任务、当晚 22:35 触发，用两条 cron 取代单段小时列表：
+> A `*/3 22,23 12 12 *`（12-12 22:00–23:57）、B `*/3 0,1,2,3,4,5,6,7,8,9,11,12 13 12 *`
+> （12-13 00:00–09:57、11:00–12:57）；建任务当天 11–21 点完全不排程，小时 10 留给 L1/L2 的 180 秒节拍。
+> DONE 时 `CronList` 找到两条并 `CronDelete`（1143 07:54 DONE，B 段 11 点档根本没跑到）。
+> ④ **坑 644：`news-pipeline/<date>/scripts` 的派生要哨兵保护期号与日期，且绝不二次跑派生器。**
+> 1143 用 `_derive_scripts_<issue>.py` 机械派生 17 个制作脚本：先占位 `2026-12-12`/`12月12日`/`-1212`/`1142`
+> 四个哨兵 → 跑旧日期兜底替换 → 一次性还原成本期值；内容层（`script-*.md`、`voiceover-texts.json`、
+> `wechat-sections-*.json`）显式排除，留给 worker 重写。**反例**：首版派生器把「目标日期」当成待替换串，
+> 在对自己的输出再跑一次时会把本期值再推一天。派生器末尾必须断言「输出里不含上期日期/期号」，
+> 并在写盘前于内存里先完成全部替换与断言（半途 `AssertionError` 会留下半套文件）。
+>
 > **🔴 v16.37.0 核心改进（2026-12-12 1142 期实跑：前一日 22:35 触发的派生日期审计 / 双十二祝福并入单条 blessing_line / arm 前清跨期 lock，坑 638-640、519/515 与 632 增补）**
 >
 > 1142 期（DATE=2026-12-12，**触发 2026-12-11 22:35:00**，epoch 1796999700，用户原话「我的意思是今晚 10:35 才执行」）：
@@ -2541,6 +2574,51 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.38.0 (2026-12-13) — 1143 期实跑：双平台同时失效 / 永久缺失清单证据一致 / L3 双段日期钉死 cron / 制作脚本派生哨兵（坑 641-644）
+
+**实测数据（DATE=2026-12-13，触发 2026-12-12 22:35:00，epoch 1797086100）**
+- Source A **2218** / B **613** → 队列 **540** → 覆盖 **valid=538/540**，**2 条永久缺失**
+  （`3350074` → `batch_browser_8`；`3347348` → `batch_browser_32`）；二次过滤 36 → daily **502**（502 全含正文）
+- 报告 md **14,273 B** / press **4,744 B** / PDF **769,431 B**；成片 **7,913,254 B / 115.92 s / 1920×1080**，
+  锚点 87.4363 s（ratio **0.7543**，落在 70–80%）；封面 1536×1152 / 1152×1536 触发后新生成
+- 时间线：22:35 触发 → 00:04 抓取收口在 538/540（两个永久缺失）→ 00:11 写清单后 `START downstream`
+  → 01:28 报告 / 01:30 PDF / 01:59 成片 → **02:11 公众号 + 视频号同时失效**落粘性 `login_required`
+  （15/17 stage done，正确行为）→ 07:39 双平台量化验收 + 持锁清 block → **07:54:47 DONE**
+- 五平台：公众号 `100002501` / 知乎 `2115266237404128617` / B站 `4256531` /
+  抖音 `v0d00fg10000dceorrvog65ps4p3ne6g` / 视频号 `export/UzFfBgAAxNSAHBo-Xk_-kszT4DCav-WFdLeAG-X2aYLhmJSmhA`
+- 五平台 `nonpersistent_fields`：公众号/B站 **空**；知乎 2 项（创作声明、专栏软字段）；抖音 4 项；视频号 4 项
+- 祝福（本期实际句）「十二月夜长，愿你收工时心里踏实，手头的事一步步有进展，我们一起看看 AI 圈的新消息。」
+  四处落位、`_press.md` 零命中；本期非节日，未追加节日 token（对齐坑 640 的反向用法）
+
+**新坑（v16.38.0）**
+- **坑 641：公众号登录验收的「扫码」文本正则会误杀已登录态，必须认 token 钉住的首页三角。**
+  解封第一版验收脚本 `/扫码登录|扫码/.test(body)` 在**已登录**页（`cgi-bin/home?...token=1031120276`，
+  body_len 1386）返回 true，直接判 `LOGIN_WALL`。**判据（四条同时成立）**：
+  ① URL 含 `token=`；② 不是 `/cgi-bin/loginpage`；③ 无 `.login__type__container__scan` / `.login_box` /
+  `iframe[src*=login]`；④ 左菜单出现「首页/草稿箱/发表记录」中至少两项。文本正则只做辅助证据，
+  **永不单独否决**（与坑 531 同族：has_qr / 「请重新登录」文案都不算失效）。
+- **坑 642：写永久缺失清单前必须逐条核对 error 字符串完全一致。**
+  1143 的 `batch_browser_retry16.json` 对 `3350074` 记的是
+  `page.goto: net::ERR_CONNECTION_CLOSED …`（传输错误），而其余 retry 都是
+  `empty_deleted_private_or_unloaded`。若把 `retry0..9` 全列进 `attempt_files`，控制器
+  `permanent_gone()` 会以 `GONE evidence contradicts claim` 整单 `Refusal(3)`，反而落粘性 identity block。
+  **写前自检（必须逐条跑）**：`date==DATE`、该 ID 恰 1 行、`title` 为空、`error` 全等于
+  `empty_deleted_private_or_unloaded`；只挑连续一致的 6–9 条（1143 用主批次 + `retry0..7`）。
+  写完该 tick 即 `permanent_gone=2 missing=0` 并 `START downstream`（00:11 实测）。
+- **坑 643：L3 巡检用「双段 + 日期钉死」cron，不再用单段小时列表。**
+  1143 上午 10 点建任务、当晚 22:35 触发，两条 cron：
+  A `*/3 22,23 12 12 *`（12-12 22:00–23:57）、B `*/3 0,1,2,3,4,5,6,7,8,9,11,12 13 12 *`
+  （12-13 00:00–09:57、11:00–12:57）。**建任务当天 11–21 点完全不排程**，小时 10 也不排（留给 L1/L2 的
+  180 秒常驻节拍）。相比旧写法「显式小时列表」省 12+ 次白天空转，也不会因建任务时间不同而滚错窗口。
+  DONE 时 `CronList` 找两条一起 `CronDelete`；1143 07:54 DONE 时 B 段的 11 点档根本没机会跑。
+- **坑 644：`news-pipeline/<date>/scripts` 的派生需要四哨兵保护，且绝不能对自己的输出二次运行。**
+  `data/_derive_scripts_<issue>.py` 机械派生制作脚本：先把 `2026-12-12` / `12月12日` / `-1212` / `1142`
+  替换成 `@@D12@@` / `@@C12@@` / `@@M12@@` / `@@I42@@` → 跑旧日期兜底替换 → 一次性还原成本期值；
+  `CONTENT_LAYERS = {script-<上期>.md, voiceover-texts.json, wechat-sections-<上期>.json}` 显式跳过，
+  留给 worker 从本期报告重写。**反例**：首版把「本期目标值」也当成待替换串，第二次运行会把日期再推一天；
+  **正确做法**是派生器写盘前先在内存完成全部替换并断言「输出不含上期日期/期号」，且只允许跑一次
+  （`_derive_<issue>.py` 同理：半途 `AssertionError` 会留下半套文件，必须先 build 再落盘）。
 
 ### v16.37.0 (2026-12-12) — 1142 期实跑：前一日 22:35 触发的日期审计 / 双十二祝福 / arm 前清跨期 lock（坑 638-640、519/515 与 632 增补）
 

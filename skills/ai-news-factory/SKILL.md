@@ -1,13 +1,40 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.126.0
+version: 3.127.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.126.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.127.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.127.0 核心改进（2026-12-13 1143 期实跑：公众号登录假阴性修正 / 双平台同时失效的只补策略 / 视频号 4 项非持久字段 / 非节日不追加节日 token，坑 641、642、619 增补）**
+>
+> 1143 期（DATE=2026-12-13，触发 2026-12-12 22:35）：8 场景 / 成片 **7,913,254 B / 115.92 s / 1920×1080**，
+> 锚点 87.4363 s（ratio **0.7543**）；封面 1,674,857 B / 1,598,216 B；审核清单十项 PASS。五平台 verified：
+> 公众号 `100002501` / 知乎 `2115266237404128617` / B站 `4256531` /
+> 抖音 `v0d00fg10000dceorrvog65ps4p3ne6g` / 视频号 `export/UzFfBgAAxNSAHBo-Xk_-kszT4DCav-WFdLeAG-X2aYLhmJSmhA`。
+> 02:11 公众号 + 视频号**同时**失效 → 07:39 双平台量化验收 → 07:54:47 DONE。
+>
+> ① **坑 641：公众号解封验收的四条三角判据（不要用「扫码」文本正则否决）。** 已登录首页
+> `cgi-bin/home?...token=` 正文里本来含「扫码」字样，`/扫码登录|扫码/` 正则会误判 `LOGIN_WALL`。
+> 判据：URL 含 `token=` + 非 `/cgi-bin/loginpage` + 无扫码块（`.login__type__container__scan`/`.login_box`/
+> `iframe[src*=login]`）+ 左菜单见到 首页/草稿箱/发表记录 ≥2 项。证据写
+> `evidence/wechat-login-accept-<issue>.json`（`verdict` 必填），与视频号的
+> `channels-login-accept-<issue>.json` 并列。
+> ② **坑 642：双平台同时失效时，清 block 后只补这两个 stage，不要重传已 verified 的三平台。**
+> 1143 停态是 15/17 stage done（仅 `upload_mp` + `upload_channels` pending）。处置：持 `1143-state.lock`
+> 经 `Controller.mutate` 清 `blocked`、`status='interrupted'`、`unblocked_by/from` 写清验收证据路径，
+> BLOCKED 文件改名 `.cleared.json`，再 tick → `START downstream` 按 checkpoint 只补缺。**不要为了「凑 DONE」
+> 重传知乎/B站/抖音**（它们 receipt 已 verified）；也不要手改 state JSON（坑 639 同族）。
+> ③ **坑 619 增补：视频号解封证据必须同时覆盖两个平台。** 1143 用户一次扫码同时恢复了公众号与视频号，
+> 验收脚本逐个跑、各自落独立 evidence；清 block 的 `unblocked_by` 里把两个 evidence 路径都写上，
+> 便于事后审计「是双平台都验过才解封」。
+> ④ **坑 640 反向用法：非节日当期不得保留上期的节日硬断言。** 1142 是双十二（`'双十二' not in blessing →
+> Refusal(3)`），1143 报告日 12-13 无节日 → 派生时必须把该断言与 prompts 顶部节日块一起删掉，
+> 只保留「12 月祝福」四处落位；否则祝福句永远无法通过机器校验。**派生器要断言
+> 「本期控制器里 `双十二` 只允许出现在上期祝福引文里」**（1143 实现：`text.replace('双十二夜里','')` 后不得再命中）。
+>
 > **🔴 v3.126.0 核心改进（2026-12-12 1142 期实跑：双十二节日祝福并入单条 blessing_line / 视频号解封量化验收 / 跨期触发日期，坑 640、619 增补）**
 >
 > 1142 期（DATE=2026-12-12）：7 场景 / 成片 **7,303,884 B / 115.88 s / 1920×1080**，锚点 88.769 s
@@ -8540,6 +8567,29 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.127.0 (2026-12-13) — 1143 期实跑：公众号登录假阴性修正 / 双平台同时失效只补缺 / 非节日撤掉节日断言（坑 641、642、619 增补）
+
+**实测数据（DATE=2026-12-13，触发 2026-12-12 22:35）**
+- 8 场景 / 成片 **7,913,254 B / 115.92 s / 1920×1080**，锚点 87.4363 s（ratio **0.7543**）
+- 封面 horizontal 1,674,857 B（1536×1152）/ vertical 1,598,216 B（1152×1536），触发后新生成
+- 审核清单十项 PASS（第 10 项祝福「十二月夜长，愿你收工时心里踏实，手头的事一步步有进展，我们一起看看 AI 圈的新消息。」）
+- 五平台 verified：公众号 `100002501` / 知乎 `2115266237404128617` / B站 `4256531` /
+  抖音 `v0d00fg10000dceorrvog65ps4p3ne6g` /
+  视频号 `export/UzFfBgAAxNSAHBo-Xk_-kszT4DCav-WFdLeAG-X2aYLhmJSmhA`
+- 视频号 cover 回读 `540×720`、4:3 回读 `720×540`、draft list `ours=1`
+- 02:11 双平台同时失效 → 07:39 验收清 block → 07:54:47 DONE
+
+**增补（v3.127.0）**
+- **坑 641：公众号登录验收认 token 三角，不认「扫码」文本。** 详见顶部条目；已登录首页含「扫码」文案
+  是常态，`has_qr`/文案类判据一律只能作为辅助证据（坑 531 同族）。
+- **坑 642：双平台同时失效（公众号 + 视频号）的只补策略。** 15/17 stage done 时命中 `login_required` →
+  只清 block 补 `upload_mp` + `upload_channels`；`Controller.mutate` 写 `unblocked_by`（含两个 evidence 路径）、
+  BLOCKED 改名 `.cleared.json`、再 tick 等 `START downstream`。已 verified 的三平台绝不重传。
+- **坑 640 反向：非节日当期必须删掉上期的节日断言与 prompts 节日块。** 保留单条 `blessing_line`
+  四处落位即可；派生器断言「`双十二` 只允许出现在上期祝福引文里」。
+- **坑 619 增补**：视频号解封复验 24 控件仍成立（本期未变），证据名固定
+  `evidence/channels-login-accept-<issue>.json`。
 
 ### v3.126.0 (2026-12-12) — 1142 期实跑：双十二节日祝福并入单条 blessing_line / 视频号解封量化验收（坑 640、619 增补）
 
