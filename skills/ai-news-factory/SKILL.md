@@ -1,13 +1,38 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.127.0
+version: 3.128.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.127.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.128.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.128.0 核心改进（2026-12-13 W49 周报实跑：edge-tts 域名 fake-IP 被代理拦 / 周报 checker 输入源 / 成片 video 字段绝对路径，坑 645-647）**
+>
+> W49 周报（2026-12-07 ~ 2026-12-13，7/7 天日报齐全，日帖 310/433/454/419/504/449/502 = 3071 → 周内去重 3066 → 过滤 14 → 有效 3052）：
+> 周报 md 21,777 B / press 7,019 B / PDF 872,385 B；成片 **11,535,420 B / 130.24 s / 1920×1080**，
+> 13 场景，锚点 `eval`（评测方法论，15s 兜底）文本占比 **0.7321**、成片音频实测 **0.7131**；
+> 脚本审核 34 项机器判据全 PASS。五平台草稿：公众号 `100002516` / 知乎 `2115398857244918024` /
+> B站 `4257297` / 抖音 `v0d00fg10000dcf0ggvog65llcv44r50` /
+> 视频号 `export/UzFfBgAAxNGAaHktBnP-kszT4DCaZml1_n6BwqNdNLaNoNcVcA`。
+>
+> ① **坑 645：edge-tts 的 `speech.platform.bing.com` 在本机是 fake-IP（198.18.0.138），代理按域名拦 TLS。**
+> 直连和经上游代理都报 `aiohttp.client_exceptions.ClientConnectorError`，但 `--connect-to` 指到真实 IP
+> `150.171.28.10:443`（经同一代理）可通。修法：起一个本地 CONNECT 映射代理（本期
+> `news-pipeline/weekly/2026-12-07~2026-12-13/scripts/tts_connect_proxy.py`，监听 18080 → 上游 7897，
+> 把该域名映射到可用 IP）并把 TTS 脚本的 proxy 改到它。**不要**因为一次 ClientConnectorError 就换引擎、
+> 重装 edge-tts 或清缓存；先用 `--connect-to` 验证域名解析是否被污染。
+> ② **坑 646：周报跑 `check-derived-content.py` 时不能拿当日日报当 ground truth。**
+> 报 `2026-12-13` 会拿 `data/reports/2026-12-13.md` 去验口播，而周报脚本讲的是一周事件
+> （Nano Banana 3 / Unit 42 / Astra 发布周…），硬失败「内容层疑似仍是上期事件」。
+> **修法**：临时 root 里把 `data/reports/<date>.md` 软链到 `data/weekly/<week_id>.md`，再跑 checker，
+> 结果 `RESULT: OK`；不要为此口播去删本期事件词或回退脚本。
+> ③ **坑 647：`publish.json.video` 写相对 `news-pipeline/...` 路径会被 compose 二次拼接。**
+> compose 输出目录已经拼了 `D/video/`，若字段值不是绝对路径，最终路径变成
+> `<D>/video/news-pipeline/<D>/video/...` → `Error opening output ... No such file or directory`。
+> `publish.json` 的 `video` 必须写绝对路径（W48 也是绝对路径），或脚本在拼接前判 `os.path.isabs()`。
+>
 > **🔴 v3.127.0 核心改进（2026-12-13 1143 期实跑：公众号登录假阴性修正 / 双平台同时失效的只补策略 / 视频号 4 项非持久字段 / 非节日不追加节日 token，坑 641、642、619 增补）**
 >
 > 1143 期（DATE=2026-12-13，触发 2026-12-12 22:35）：8 场景 / 成片 **7,913,254 B / 115.92 s / 1920×1080**，
@@ -8567,6 +8592,28 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.128.0 (2026-12-13) — W49 周报实跑：TTS 域名代理 / 周报 checker 输入源 / publish 视频绝对路径（坑 645-647）
+
+**实测数据（W49：2026-12-07 ~ 2026-12-13）**
+- 7/7 天日报齐全；日帖 310/433/454/419/504/449/502 = 3071，跨日去重 3066，过滤 14 → 有效 3052
+- 周报 md 21,777 B / press 7,019 B / PDF 872,385 B（PDF 落盘后才开视频链）
+- 成片 **11,535,420 B / 130.24 s / 1920×1080**，13 段；文本总字数 851，锚点 `eval`（评测方法论）逐字嵌入
+- 锚点：文本口径 623/851 = 0.7321；TTS 音频 92.87/130.26 = 0.7130；最终 MP4 92.87/130.24 = **0.7131**
+- 字幕 59 条，尾差 0.017 s；封面 1536×1152 / 1152×1536
+- 审核：34 项机器判据全 PASS（`RESULT: OK`）、人工清单十一节回填实测、derived-content checker `RESULT: OK`
+- 五平台草稿全 verified（B站 `4257297` / 公众号 `100002516` / 视频号 `export/UzFfBgAAxNGAaHktBnP-kszT4DCaZml1_n6BwqNdNLaNoNcVcA` /
+  抖音 `v0d00fg10000dcf0ggvog65llcv44r50` / 知乎 `2115398857244918024`）
+
+**新坑（v3.128.0）**
+- **坑 645：edge-tts 域名 fake-IP + 代理按域名拦 TLS。** 详见顶部条目；本地 CONNECT 映射代理
+  （18080 → 7897，映射域名到真实 IP）是本期唯一跑通路径，证据 `gen_tts_w49.py` / `tts_connect_proxy.py`。
+- **坑 646：周报的 `check-derived-content.py` 必须用周报 md 做 ground truth**，临时 root 软链即可；
+  直接 `--date <周日>` 会把本期事件误判成上期残留。
+- **坑 647：publish.json 的 `video` 必须绝对路径。** 相对路径被 compose 的 `OUT_DIR / pub['video']` 二次拼接后不存在。
+- 附：**周报锚点 60s 为空时按 15s 兜底**（本期 `eval`），必须在 `selection.md` 标注，不可静默替换。
+- 附：**周报脚本字数口径 851 > 目标 680–720**，但门禁只要求 ≥650、锚点占比 ∈ [0.70,0.80]；
+  130 s 成片在 100–150 s 周报窗口内，无需强行压字数。
 
 ### v3.127.0 (2026-12-13) — 1143 期实跑：公众号登录假阴性修正 / 双平台同时失效只补缺 / 非节日撤掉节日断言（坑 641、642、619 增补）
 
