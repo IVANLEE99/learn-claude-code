@@ -1,13 +1,41 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.40.0
+version: 16.41.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.40.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.41.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.41.0 核心改进（2026-12-15 1145 期实跑：派生脚本里的正文实体断言 / 扩展升级后 `rc=1` 无 traceback 的 CLI 路径指纹，坑 651-652、492 增补）**
+>
+> 1145 期（DATE=2026-12-15，触发 2026-12-14 22:35:00，epoch 1797258900；**晚 arm 追赶**：09:08 才建任务并 arm，
+> 按坑 593 不改 32h 窗口）：Source A **2219** / B **620** → 队列 **595** → 覆盖 **valid=595/595 errors=0**
+> （0 永久缺失）→ 二次过滤 38 → daily **557**（全含正文）。报告 md 17,268 B / press 5,248 B / PDF 781,022 B；
+> 成片 **10,330,884 B / 147.8 s / 1920×1080**；封面 1,532,372 B + 1,589,840 B；**11:49:22 DONE**。
+> 五平台 verified：公众号 `100002543` / 知乎 `2116122717346854081` / B站 `4268240` /
+> 抖音 `v0200fg10000dcgav1vog65trbfnpca0` / 视频号 `export/UzFfBgAAxNuAODscZiP4kszT4DCaKiAz-96o2mwi9ZoPqDMMnQ`。
+> 途中 11:12 视频号四探针全 302 → 粘性 `login_required`（16/17 stage done、无 DONE，正确行为）；用户扫码后
+> 权威只读验收（wujie 24 可编辑控件）→ 持锁清 block → 只补 `upload_channels` → 11:49 DONE。
+>
+> ① **坑 651：`news-pipeline/<date>/scripts` 派生出来的上传/校验脚本带着上期的正文实体断言，重开草稿必炸。**
+> `wechat_upload_1145.py` 从 1144 派生时保留了 `assert '额度要看实测，模型要看任务，权限要先收紧。' in body`，
+> 与本期真实收尾句无关，草稿重开后直接 `AssertionError: closing paragraph missing after reload`（脚本 `rc=1`，
+> 平台侧其实已保存成功）。**纪律**：派生上传/校验脚本后，必须逐条重写所有 `assert ... in body|text|desc` 的
+> 正文实体断言，改成本期 `content.json` / 文章 md 的真实句子，并 grep 一遍确认没有上期句子残留；
+> 断言失败先 `Read` 当期文章确认句子，再改断言——不要为了让断言过而改正文。
+> ② **坑 652（492 增补）：扩展升级导致 `CLAUDE` 路径失效时，指纹是 `supervisor exited before adoption rc=1`，不是 `FileNotFoundError`。**
+> 1145 期 05:33 扩展 2.1.332→**2.1.346**（旧目录被删），11:34 清 block 后每次 tick 返回
+> `{"action":"RETRY_LATER","reason":"supervisor exited before adoption rc=1"}`，而
+> `<issue>-downstream-supervisor.log` **只有 checkpoint 诊断行、没有任何 traceback**，`_spawn` 的 adoption
+> 超时把 `Refusal(1,'worker CLI missing at ...')` 吞成了通用 rc=1。**判据**：`RETRY_LATER` +
+> `supervisor exited before adoption rc=1` 反复出现、且 `data/logs/<issue>-worker-N-*.stream.jsonl` 不新增
+> → 立刻 `ls -d ~/.devin/extensions/anthropic.claude-code-*` 比对常量。**修法（三处都要改，改完必须重启 L2）**：
+> `_scheduler_<issue>.py` 的 `CLAUDE`、`_arm_<issue>.sh` 的 `CLAUDE_BIN`、`_derive_<issue>.py` 的 `CLAUDE`
+> （只改前两处，下一期派生又会写回旧路径）。手动 `_run downstream` 会直接抛 `KeyError: 'PIPELINE_1145_JOB_FD'`，
+> 那是缺继承租约的正常报错，不是根因。
+>
 > **🔴 v16.40.0 核心改进（2026-12-14 1144 期实跑：上游 content_guard 400 / API_KEY_DISABLED 401 的换模型+新会话恢复 / 永久缺失证据筛选，坑 648-650、642 增补）**
 >
 > 1144 期（DATE=2026-12-14，触发 2026-12-13 22:35:00，epoch 1797172500；实际 arm 06:28 后 L1 立即追赶）：
@@ -935,6 +963,11 @@ version: 16.40.0
 > `ls -d ~/.devin/extensions/anthropic.claude-code-*`，把 `CLAUDE` 指到实际存在的最新
 > `resources/native-binary/claude`；指纹是 `<issue>-downstream-supervisor.log` 里的 `FileNotFoundError`。
 > 不要重装/降级扩展，也不要改 `worker_command` 的其它参数。
+> **v16.41.0 增补（坑 652）**：当 `_spawn` 的 adoption 超时先触发时，同一个根因的指纹变成
+> tick 返回 `{"action":"RETRY_LATER","reason":"supervisor exited before adoption rc=1"}`，
+> 且 `<issue>-downstream-supervisor.log` 里**没有任何 traceback**（只有 checkpoint 诊断行）、
+> `data/logs/<issue>-worker-N-*.stream.jsonl` 不再新增。看到这个组合直接查扩展目录，
+> 三个文件（scheduler / arm / derive）一起改，改完重启 L2。
 >
 > ③ **验证正例**：坑 475 预防生效（arm 前移走 `crawl-resource.lock.owner.json`，lsof/ps 双确认）；
 > 507 队列全量抓取 0 error；五平台草稿全部落库（公众号 `100002098` / 知乎 `2106048447715468379` /
@@ -1154,7 +1187,8 @@ cd /Users/youngsdream/Documents/learn-claude-code
 
 ```
 0. 清上一期跨期锁 sidecar：`data/logs/crawl-resource.lock.owner.json` 若仍是上期的 date（先 lsof+ps 确认无活跃），备份后移出，否则冷启动归档会 rc=3 粘性 blocked（坑 475）
-0.5 校验 `CLAUDE` 二进制路径：`ls -d ~/.devin/extensions/anthropic.claude-code-*`，把 `_scheduler_<issue>.py` 的 `CLAUDE` 指到实际存在的最新 `resources/native-binary/claude`；扩展升级后旧路径消失会让所有 downstream spawn 失败（坑 492）
+0.5 校验 `CLAUDE` 二进制路径：`ls -d ~/.devin/extensions/anthropic.claude-code-*`，把**三处**都指到实际存在的最新 `resources/native-binary/claude`：`_scheduler_<issue>.py` 的 `CLAUDE`、`_arm_<issue>.sh` 的 `CLAUDE_BIN`、`_derive_<issue>.py` 的 `CLAUDE`（坑 492/652）。长跑中若 tick 反复返回 `supervisor exited before adoption rc=1` 且没有新 worker stream 文件，同样按这条查（坑 652）——此时 supervisor log 里没有 traceback，别去翻日志找 FileNotFoundError
+0.6 派生 `news-pipeline/<date>/scripts` 后逐条重写正文实体断言：`grep -nE "assert .*(in body|in text|in desc)"`，确认没有上期句子残留（坑 651）
 1. 清理旧 batch + 浏览器预授权（固定 cwd）
 2. Source A/B 列表 + 合并去重/公益站/32h → crawl_queue + batch_ids
 3. 全量逐帖抓取正文（每批立即保存）
@@ -2619,6 +2653,34 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.41.0 (2026-12-15) — 1145 期实跑：派生脚本正文实体断言 / 扩展升级 rc=1 无 traceback（坑 651-652、492 增补）
+
+**实测数据（DATE=2026-12-15，触发 2026-12-14 22:35:00，epoch 1797258900，晚 arm 追赶 09:08 arm）**
+- Source A **2219** / B **620** → 队列 **595** → 覆盖 **valid=595/595 errors=0**，0 条永久缺失；
+  二次过滤 38 → daily **557**（全含正文）；`excluded_ids` 38 条，`gone_ids` 0
+- 报告 md **17,268 B** / press **5,248 B** / PDF **781,022 B**；成片 **10,330,884 B / 147.8 s / 1920×1080**；
+  封面 1,532,372 B（1536×1152）/ 1,589,840 B（1152×1536）；审核清单 8,757 B（11 PASS / 0 负面 / 日期期号正确）
+- 五平台：公众号 `100002543` / 知乎 `2116122717346854081` / B站 `4268240` /
+  抖音 `v0200fg10000dcgav1vog65trbfnpca0` / 视频号 `export/UzFfBgAAxNuAODscZiP4kszT4DCaKiAz-96o2mwi9ZoPqDMMnQ`
+- 运行期：09:08 晚 arm（触发已过）L1 立即追赶；10:07 抓取收口、`START downstream`；11:12 视频号四探针全 302 落粘性
+  `login_required`（16/17 done、无 DONE）；11:34 用户扫码 → 权威只读验收 `LOGGED_IN`（wujie 24 输入）→ 持锁清 block
+  → 只补 `upload_channels` → 11:49:22 DONE
+
+**新坑/增补（v16.41.0）**
+- **坑 651：派生脚本的正文实体断言会随模板带过来，重开草稿必炸。** `wechat_upload_1145.py` 里残留
+  `assert '额度要看实测，模型要看任务，权限要先收紧。' in body`（1144 的收尾句），草稿保存成功但重开校验
+  `AssertionError: closing paragraph missing after reload`，脚本 rc=1、看起来像上传失败。派生 `news-pipeline/<date>/scripts`
+  后必须 `grep -nE "assert .*(in body|in text|in desc)"` 逐条重写成本期真实句子；断言失败先读当期文章确认，
+  不要为了让断言过而改正文。
+- **坑 652（492 增补）：扩展升级的另一个指纹是 `supervisor exited before adoption rc=1`，且无 traceback。**
+  1145 期 05:33 扩展 2.1.332→2.1.346，旧目录被删。清 block 后 tick 恒
+  `RETRY_LATER / supervisor exited before adoption rc=1`，supervisor log 只有 checkpoint 诊断行、
+  worker stream 不新增——`_spawn` 把 `Refusal(1,'worker CLI missing at ...')` 吞成通用 rc=1。
+  修法：`_scheduler` / `_arm` / `_derive` 三处 `CLAUDE` 一起改，重启 L2。手动 `_run downstream` 抛
+  `KeyError: 'PIPELINE_<issue>_JOB_FD'` 属正常（缺继承租约），不是根因。
+- **正例：粘性 block 的正确形态再确认。** 16/17 stage done、只有一个平台 pending、无 DONE —— 这是
+  `login_required` 的正确行为，不要为「凑 DONE」重传其余四个已验证平台（1145 只补了 `upload_channels`）。
 
 ### v16.40.0 (2026-12-14) — 1144 期实跑：上游 content_guard 400 / API_KEY_DISABLED 401 / 永久缺失证据筛选（坑 648-650、642 增补）
 

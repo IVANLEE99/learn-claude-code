@@ -1,13 +1,38 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.129.0
+version: 3.130.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.129.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.130.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.130.0 核心改进（2026-12-15 1145 期实跑：派生上传脚本的正文实体断言 / 视频号竖封面槽被视频帧预填的重跑判据，坑 651-653、528 增补）**
+>
+> 1145 期（DATE=2026-12-15）：daily **557 帖** → 8 场景成片 **10,330,884 B / 147.8 s / 1920×1080**；
+> 封面 1,532,372 B（1536×1152）/ 1,589,840 B（1152×1536）；审核清单 8,757 B（11 PASS / 0 负面）；
+> 十项合同 `audit_items` 全 true；祝福「十二月过半，天冷得快，愿你手里的事都顺着走，心里那点热乎气别散，
+> 我们一起看看今天 AI 圈的新动静。」。五平台 verified：公众号 `100002543` / 知乎 `2116122717346854081` /
+> B站 `4268240` / 抖音 `v0200fg10000dcgav1vog65trbfnpca0` /
+> 视频号 `export/UzFfBgAAxNuAODscZiP4kszT4DCaKiAz-96o2mwi9ZoPqDMMnQ`。
+>
+> ① **坑 651（528 增补）：派生上传脚本里的「正文实体断言」同样会带过来，且失败态伪装成上传失败。**
+> `wechat_upload_1145.py` 从 1144 派生，保留了 `assert '额度要看实测，模型要看任务，权限要先收紧。' in body`。
+> 公众号正文其实已保存成功（`MP_BODY: 3783`、9 张图全部替换完），但重开草稿校验时
+> `AssertionError: closing paragraph missing after reload`，脚本 rc=1 → 表面像上传失败，容易误判去重传。
+> **纪律**：派生后 `grep -nE "assert .*(in body|in text|in desc)" scripts/*.py`，逐条换成本期真实句子；
+> 失败时先 `Read` 当期文章 md 确认真实收尾句，再改断言——**绝不为了让断言过而改正文**。
+> ② **坑 653：视频号竖封面槽被视频帧预填时，`vertical-img-size` 的 class 会带 `cover-img-horizontal-center`，
+> 是「没上传成功」的可靠判据。** 1145 期第一次跑 `channels_upload_1145.py`，竖槽回读
+> `{'w':1920,'h':1080,'cls':'vertical-img-size cover-img-horizontal-center'}` → `v_ok=False` → assert 退出。
+> 正确处置：只读探针核对当前页面状态后**整步重跑封面段落**（不是整条上传重来，也不是跳过竖封面），
+> 最终平台存为 **540×720**（3:4）。判据仍是 `(w,h) in ((810,1080),(540,720))` 或 `h/w≈4:3` 比例；
+> `720x405` 是 16:9 视频帧、必须拒绝（1145 抖音侧同族）。
+> ③ **正例：视频号 login_required 恢复后只补单个 stage。** 用户扫码 → 权威只读验收（`/platform` 水合 +
+> 同标签 `/platform/post/create`，wujie 24 个可输入控件）→ 持锁清 block → 只跑 `upload_channels`；
+> 其余四平台 evidence 不动、不重传，最终五平台全 verified。
+>
 > **🔴 v3.129.0 核心改进（2026-12-14 1144 期实跑：上游 content_guard 400 / API_KEY_DISABLED 401 的换模型+新会话续跑，坑 648-649 联动）**
 >
 > 1144 期（DATE=2026-12-14，触发 2026-12-13 22:35）：8 场景 / 成片 **10,188,775 B / 142.12 s / 1920×1080**，
@@ -777,6 +802,12 @@ version: 3.129.0
 > `channels` 的 `DAY = 9` + `DATE_RE`、`wechat` 的 `assert len(SECTIONS) == 6`。
 > **派生后必做**：`grep -n "11-0\|11-1\|DAY =\|TITLE30 ==\|len(SECTIONS) ==" scripts/*.py`，
 > 逐条对着本期实际值改；别信「我已经全量替换过了」。
+> **v3.130.0 增补（坑 651）**：除了日期/期号，**正文实体断言**也会随派生带过来，而且更隐蔽——
+> `wechat_upload_1145.py` 保留了上期的 `assert '<上期收尾句>' in body`，公众号正文其实已保存成功
+> （日志里 `MP_BODY` 有值、图也全部替换完），但重开草稿校验直接 `AssertionError`、脚本 rc=1，
+> 看起来像「上传失败」，很容易误判重传。派生后再补一条
+> `grep -nE "assert .*(in body|in text|in desc)" scripts/*.py`，逐条对照本期 `content.json` / 文章 md 的真实句子改；
+> 断言失败时先 `Read` 当期文章确认真实句子，**不要为了让断言过而改正文**。
 >
 > ② **坑 529：平台脚本是分步协议，失败后从失败那一步续跑，不要整链重来。**
 > 公众号按 `open → body → images → cover → title → save → verify` 逐步跑，每步独立可重入；
@@ -8609,6 +8640,33 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.130.0 (2026-12-15) — 1145 期实跑：派生上传脚本正文实体断言 / 竖封面槽重跑判据（坑 651、653、528 增补）
+
+**实测数据（DATE=2026-12-15，daily 557 帖）**
+- 8 场景 / 成片 **10,330,884 B / 147.8 s / 1920×1080**；`video.json` checks 四项全 true
+  （`render_reviewed` / `captions_from_script` / `measured_anchor_ratio` / `final_audio_checked`）
+- 封面 horizontal-4-3.png **1,532,372 B**（1536×1152）/ vertical-3-4.png **1,589,840 B**（1152×1536）
+- 审核清单 `review-checklist.md` **8,757 B**：11 个 PASS、0 负面 token、含当前日期 `2026-12-15` 与期号 `1145`
+- 十项合同 `audit_items` 全 true；`blessing_line`＝「十二月过半，天冷得快，愿你手里的事都顺着走，
+  心里那点热乎气别散，我们一起看看今天 AI 圈的新动静。」
+- 五平台 verified：公众号 `100002543` / 知乎 `2116122717346854081` / B站 `4268240` /
+  抖音 `v0200fg10000dcgav1vog65trbfnpca0` / 视频号 `export/UzFfBgAAxNuAODscZiP4kszT4DCaKiAz-96o2mwi9ZoPqDMMnQ`
+- 非持久字段：公众号/B站 0；知乎 3（创作声明、专栏软字段、话题 chips=人工智能/大模型）；抖音 4（`*` 话题行、
+  无持久草稿列表、一次性「继续编辑」、合集软字段）；视频号 4（AI 标注未生效、竖封面存 540×720、
+  4:3 分享卡新版弹窗、短标题/封面/合集以重开回读为准）
+
+**新坑/增补（v3.130.0）**
+- **坑 651（528 增补）：派生上传脚本的正文实体断言会带过来，失败态伪装成上传失败。**
+  微信公众号正文已保存（`MP_BODY: 3783`、9 图全替换），但 `wechat_upload_1145.py` 里残留 1144 的收尾句断言，
+  重开校验 `AssertionError: closing paragraph missing after reload` → rc=1。派生后必查
+  `grep -nE "assert .*(in body|in text|in desc)" scripts/*.py`；失败先读当期文章确认真实句子，不改正文。
+- **坑 653：视频号竖封面槽没上传成功时，class 会带 `cover-img-horizontal-center`。**
+  回读 `{'w':1920,'h':1080,'cls':'vertical-img-size cover-img-horizontal-center'}` 即视频帧预填（坑 541 同族）。
+  处置：只读探针核对页面后**重跑封面这一步**（非整链重来、非跳过竖封面），成功回读 540×720。
+  `720x405` 是 16:9 帧必须拒绝。
+- **正例：单平台 login_required 恢复只补一个 stage。** 用户扫码 → 权威只读验收（wujie 24 输入）→ 持锁清 block
+  → 只跑 `upload_channels`，其余四平台 evidence 原样保留，最终五平台全 verified。
 
 ### v3.129.0 (2026-12-14) — 1144 期实跑：content_guard 400 / API_KEY_DISABLED 401 换模型新会话续跑（坑 648-649 联动）
 
