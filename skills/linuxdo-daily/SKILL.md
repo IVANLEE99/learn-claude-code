@@ -1,13 +1,39 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.41.0
+version: 16.42.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.41.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.42.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.42.0 核心改进（2026-12-16 1146 期实跑：`source` block 的运营解封 / 清 block 后残留假 `BLOCKED` 信号 / 视频号恢复只补 `upload_channels`，坑 654、475/514 增补）**
+>
+> 1146 期（DATE=2026-12-16，触发 2026-12-15 22:35:00，epoch 1797345300）：Source A **2220** / B **617** →
+> 队列 **569** → 覆盖 **valid=569/569 errors=0**（0 永久缺失）→ 二次过滤 **47** → daily **522**（全含正文）。
+> 报告 md **18,075 B** / press **6,084 B** / PDF **780,124 B**；成片 **11,294,507 B / 153.89 s / 1920×1080**，
+> 锚点 121.5776 s（ratio **0.7900**）；封面 1,783,185 B + 1,656,987 B；审核清单 9,225 B（十项合同全 true）；
+> **11:14:43 DONE**。五平台 verified：公众号 `100002558` / 知乎 `2116397546453071495` / B站 `4273334` /
+> 抖音 `v0d00fg10000dcgqh57og65ju7h1j7lg` / 视频号 `export/UzFfBgAAxNeAEGsZXEP6kszT4DCa5IR4KgUisN2Ft8OK8RmHyQ`。
+>
+> ① **坑 654（475/514 增补）：`source` 粘性 block 多是触发时的网络/懒加载瞬态，不是判定误报；用户确认网络恢复后持锁清 block 即可从 checkpoint 续跑，但必须同时归档旧的 `<issue>-BLOCKED.json`。**
+> 1146 期 22:35 触发后 Source A 连续 3 次只滚到 **388 / 269 / 60** 行（正常约 2200），22:37:56 落
+> `kind=source`、`rc=4 SOURCE A under-coverage after 3 attempts`、`automatic_retry=false`。
+> 用户确认网络恢复后，用 `Controller.mutate` 把 `blocked` 置空、`status='interrupted'`、记录 `unblocked_by/from`；
+> **`Controller.mutate` 只改 state**，`data/logs/<issue>-BLOCKED.json` 和 `watchdog.verdict` 是独立文件——1146 清完
+> state 后旧的 `1146-BLOCKED.json` 仍在，等待循环据此误报“仍然 BLOCKED”。**纪律：清 block 后立刻把旧 marker
+> `mv` 成 `<issue>-BLOCKED.json.cleared-<timestamp>.json`（或移入 archive），状态只认 `state.blocked`。**
+> 保留 `batch_browser_*` / `source_*.json` checkpoint；下一节拍从 checkpoint 续跑（1146 恢复后 Source A 直接
+> 2220、B 617，没有重抓已完成批次）。清 block 后 tick 可能直接返回 `SKIP owned job/child still active`：这表示
+> L1/L2 已经自动 resume 原 session，检查 `state.status=running` 与 `data/logs/<issue>-worker-N-*.stream.jsonl`
+> 是否增长即可，**不要起第二个 worker、不要重复清 block**。
+>
+> ② 本期时间线也验证了「粘性 block 的正确形态」：03:56 抓取收口（daily 522）→ 04:04–04:06 报告/press/PDF →
+> 04:35 成片 → 05:29 公众号 verified；**05:32:31 视频号四探针全 302 → 粘性 `login_required`（16/17 stage done、
+> 无 DONE，正确行为）**；10:47 用户登录后先 `/platform` 水合→同标签 `/platform/post/create` 权威验收（wujie
+> 24 个可编辑控件）→ 持锁清 block → **只补 `upload_channels`** → 11:14:43 DONE（其余四平台不重传）。
+>
 > **🔴 v16.41.0 核心改进（2026-12-15 1145 期实跑：派生脚本里的正文实体断言 / 扩展升级后 `rc=1` 无 traceback 的 CLI 路径指纹，坑 651-652、492 增补）**
 >
 > 1145 期（DATE=2026-12-15，触发 2026-12-14 22:35:00，epoch 1797258900；**晚 arm 追赶**：09:08 才建任务并 arm，
@@ -2653,6 +2679,36 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.42.0 (2026-12-16) — 1146 期实跑：source block 解封 / 假 BLOCKED 残留 / 视频号恢复只补 channels（坑 654、475/514 增补）
+
+**实测数据（DATE=2026-12-16，触发 2026-12-15 22:35:00，epoch 1797345300）**
+- Source A **2220** / B **617** → 队列 **569** → 覆盖 **valid=569/569 errors=0**（0 永久缺失）；
+  二次过滤 **47** → daily **522**（全含正文）；`excluded_ids` 47 条，`gone_ids` 0
+- 报告 md **18,075 B** / press **6,084 B** / PDF **780,124 B**；成片 **11,294,507 B / 153.89 s / 1920×1080**，
+  锚点 121.5776 s（ratio **0.7900**）；封面 **1,783,185 B**（1536×1152）/ **1,656,987 B**（1152×1536）；
+  审核清单 9,225 B（十项合同全 true）；**11:14:43 DONE**
+- 五平台：公众号 `100002558` / 知乎 `2116397546453071495` / B站 `4273334` /
+  抖音 `v0d00fg10000dcgqh57og65ju7h1j7lg` / 视频号 `export/UzFfBgAAxNeAEGsZXEP6kszT4DCa5IR4KgUisN2Ft8OK8RmHyQ`
+- 时间线：22:35 触发；22:37:56 Source A 三次短列表（388/269/60 行）落 `source` block；用户确认网络恢复后
+  清 block 并从 checkpoint 续跑；03:56 daily → 04:04–04:06 报告/press/PDF → 04:35 成片 → 05:29 公众号；
+  05:32:31 视频号四探针全 302 落 `login_required`（16/17 done、无 DONE）；10:47 用户登录、权威验收
+  `LOGGED_IN` → 只补 `upload_channels` → 11:14:43 DONE
+
+**新坑/增补（v16.42.0）**
+- **坑 654（475/514 增补）：`source` block 多是网络/懒加载瞬态，清 block 后必须归档旧 `<issue>-BLOCKED.json`，状态只认 `state.blocked`。**
+  1146 期 Source A 三次只滚到 388/269/60 行（正常约 2200），`rc=4 SOURCE A under-coverage after 3 attempts` 落粘性
+  `kind=source`；用户确认网络恢复后经 `Controller.mutate` 置空 `blocked`、`status='interrupted'`，从 checkpoint
+  续跑后 Source A 2220 / B 617，未重抓已完成批次。**`Controller.mutate` 不会删除 `data/logs/<issue>-BLOCKED.json`**：
+  1146 清完 state 后旧 marker 仍在，等待循环误报 BLOCKED；清 block 后立即把旧 marker `mv` 成
+  `<issue>-BLOCKED.json.cleared-<timestamp>.json`（或 archive）。清 block 后首次 tick 可能返回
+  `SKIP owned job/child still active`，说明 L1/L2 已自动 resume，检查 `state.status=running` 与
+  `data/logs/<issue>-worker-N-*.stream.jsonl` 增长；不要起第二个 worker、不要重复清 block。
+- **正例：视频号 `login_required` 的恢复只补一个 stage。** 05:32:31 四探针全 302 后 16/17 done、无 DONE；
+  10:47 用户登录 → `/platform` 水合 → 同标签 `/platform/post/create` 权威验收（wujie 24 可编辑控件）→ 持锁清
+  block → 只补 `upload_channels` → 11:14:43 DONE；其余四平台 evidence 原样保留。
+- **附：未验收入口**：本期 `data/_unblock_1146.py` 先清 block、后跑验收（实际用户已登录所以通过）；后续必须
+  按坑 619 先验收再清，避免清完立即 resume 才发现未登录。
 
 ### v16.41.0 (2026-12-15) — 1145 期实跑：派生脚本正文实体断言 / 扩展升级 rc=1 无 traceback（坑 651-652、492 增补）
 

@@ -1,13 +1,48 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.130.0
+version: 3.131.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.130.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.131.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.131.0 核心改进（2026-12-16 1146 期实跑：视频号登录恢复与假 BLOCKED 残留 / AI 标注「保存前成功≠持久」 / 知乎多轮缺图修复 / rainflow 502 降级，坑 655-657、528/600/597 增补）**
+>
+> 1146 期（DATE=2026-12-16）：daily **522 帖** → 8 场景成片 **11,294,507 B / 153.89 s / 1920×1080**，
+> 锚点 **121.5776 s（ratio 0.7900）**；封面 **1,783,185 B**（1536×1152）/ **1,656,987 B**（1152×1536）；
+> 审核清单 **9,225 B**（十项合同全 true）；祝福「十二月已过了一半，愿你把这一年的收尾一件件做完，
+> 冷天里手脚暖、心里稳，我们一起翻开今天 AI 圈的新鲜事。」。五平台 verified：公众号 `100002558` /
+> 知乎 `2116397546453071495` / B站 `4273334` / 抖音 `v0d00fg10000dcgqh57og65ju7h1j7lg` /
+> 视频号 `export/UzFfBgAAxNeAEGsZXEP6kszT4DCa5IR4KgUisN2Ft8OK8RmHyQ`。
+>
+> ① **坑 655（514/619 增补）：视频号 `login_required` 恢复：先权威只读验收再清 block；清完 L1/L2 会立即 resume 原 session，首次 tick 返回 `SKIP owned job/child still active` 属正常，不是“仍然 blocked”。**
+> 1146 期 05:32:31 四个独立只读探针全 302 → 16/17 stage done、无 DONE（正确行为）；用户 10:47 登录后，
+> `/platform` 水合 → 同标签 `/platform/post/create` → wujie iframe `editable=24` → `LOGGED_IN`；持锁清 block 后
+> worker attempt 2 只补 `upload_channels`，11:14:43 DONE，其余四平台不重传。**关键操作**：`Controller.mutate`
+> 只改 state，旧 `data/logs/<issue>-BLOCKED.json` / `watchdog.verdict` 不会自动消失——1146 清完 state 后旧
+> `1146-BLOCKED.json` 仍在，等待循环误报 BLOCKED；清完立刻把旧 marker `mv` 成
+> `<issue>-BLOCKED.json.cleared-<timestamp>.json`（或 archive）。清后 tick 的 `SKIP owned job/child still active`
+> 表示 L1/L2 已自动起 attempt 2，检查 `state.status=running`、`worker.attempts` 与
+> `data/logs/<issue>-worker-2-*.stream.jsonl` 增长即可；绝不另起 worker。
+>
+> ② **坑 656（坑 600 增补）：视频号 AI 标注「保存前回读到 Contains AI-generated content」仍不是持久 PASS。**
+> 1146 期 `channels-upload-note.json` 记录 `ai attempt 0` 命中、保存前回读 `Contains AI-generated content`，
+> 但 `channels-capture.json` 重开后仍回落「选择视频标注」。必须写入 `nonpersistent_fields` 并提示发布前重设；
+> 不得因保存前读回成功报持久 PASS，也不得因此重传草稿。
+>
+> ③ **坑 657（560/597/612 增补）：知乎正文图块丢失可能在同一期反复出现，单次 repair `ok=True` 不是收口判据。**
+> 1146 期 8 场景初始 capture 只有 6 个正文 IMG 块；`zhihu-image-repair-1146-attempt1-scene1.json` 补 scene1 后
+> `ok=True/count=8` 但 `https` 仍为 7；继续对同一 `article_id` 重放并再补 scene3、scene7，最终 `zhihu-capture.json`
+> 才满足 `body_img_blocks=8`、`https=9`、`body_https=8`、`failed_blocks=0`。**每轮补图后必须保存→重开→同时核对
+> `body_img_blocks == len(content.scenes)` 与 `https == len(content.scenes)+1`；修复证据按 attempt 分开写，
+> 绝不覆盖 hash-pinned 的 `zhihu-capture.json`。**
+>
+> ④ **附：rainflow 502 的降级证据。** 1146 期 `covers.json` 的 `image_generation` 记录：rainflow 10 次调用全部
+> `HTTP 502 non_json`，elysiver 返回 153B non_json，`ai.prism.uno` 10/10 成功（8 场景 + 2 封面）。在日志/证据中
+> 记录真实失败后再切 prism，保持 rainflow 优先的契约，不得无证据提前降级。
+>
 > **🔴 v3.130.0 核心改进（2026-12-15 1145 期实跑：派生上传脚本的正文实体断言 / 视频号竖封面槽被视频帧预填的重跑判据，坑 651-653、528 增补）**
 >
 > 1145 期（DATE=2026-12-15）：daily **557 帖** → 8 场景成片 **10,330,884 B / 147.8 s / 1920×1080**；
@@ -261,6 +296,10 @@ version: 3.130.0
 > 仅 upload_channels；用户 05:45 扫码后按坑 619 先验 `/platform/post/create` 可编辑表单，
 > 持 `1134-state.lock` 清 block、`status=interrupted`、删 `BLOCKED.json`，tick `START downstream`
 > 恢复原 session，只补视频号，05:52:43 DONE。其余四平台回执未动、未重传。
+> **1146 增补（坑 655）**：清 block 后**必须立刻归档旧 `data/logs/<issue>-BLOCKED.json`**——`Controller.mutate`
+> 只改 state，旧 marker 还在会让等待循环误报 BLOCKED；`mv` 成 `<issue>-BLOCKED.json.cleared-<ts>.json`。清后首次
+> tick 返回 `SKIP owned job/child still active` 说明 L1/L2 已自动 resume，检查 `state.status=running`、
+> `worker.attempts=2`、`worker-2` stream 增长即可，不另起 worker、不再清 block。
 > **1141 增补**：清 block **不要手改 JSON**——用调度器自己的 `Controller.mutate()`（它内部持
 > `<issue>-state.lock`）在同一个事务里把 `blocked` 置 None、`status` 置 `interrupted`，并把
 > `BLOCKED.json` 改名成 `-BLOCKED.cleared.json` 而非删除，留痕可审计。
@@ -308,6 +347,9 @@ version: 3.130.0
 > ④ **附：rainflow 502 时的端点降级。** 1133 期生成阶段 rainflow 持续 502（`error code: 502`），
 > 封面与场景脚本在**日志记录真实失败后**把 prism 提前并降级成功；这是契约允许的「真实失败才切 prism」。
 > 不得无日志地反转优先级，也不得按 `_000/_001` 后缀判端点——身份仍只按 URL hostname。
+> **v3.131.0 增补（1146 实测）**：rainflow 10 次调用全部 `HTTP 502 non_json`，elysiver 返回 153B non_json，
+> `ai.prism.uno` 10/10 成功（8 场景 + 2 封面）。`covers.json` 的 `image_generation` 记录
+> `rainflow_ok=0, prism_ok=10`；遇到 502/非 JSON/超短响应按真实失败切下一端点，不要卡住或伪报 rainflow 成功。
 >
 > **🔴 v3.119.0 核心改进（2026-12-02 1132 期实跑：视频号 4:3 卡真因 / 知乎补图重跑 / 封面像素口径，坑 611-613）**
 >
@@ -428,6 +470,9 @@ version: 3.130.0
 > 本期 `channels-upload-note.json` 里 `ai_mark_in_this_view: "Contains AI-generated content"`（保存时设过），
 > 重开 `channels-capture.json` 里变成 `"选择视频标注"`。已按坑 514 写入非持久字段：
 > 「保存前已设定，重开后回到未选，发布前需重设并确认」。**不要因此重传草稿，也不要在 capture 里伪报 PASS。**
+> **v3.131.0 增补（坑 656）**：1146 期 `channels-upload-note.json` 记录保存前 `ai attempt 0` 命中、保存前回读
+> `Contains AI-generated content`，重开 `channels-capture.json` 仍回落「选择视频标注」——保存前能读到不等于持久化，
+> 判据只看重开后的值；`nonpersistent_fields` 要如实写「保存前已设定、重开回落」，不要因保存时成功就报持久 PASS。
 
 > **🔴 v3.116.0 核心改进（2026-12-01 2026-11 月报实跑：月报字数校准 / 派生常量三处 / 合集与验收，坑 585-591）**
 >
@@ -589,6 +634,11 @@ version: 3.130.0
 > **判据**：重开草稿、逐块滚动后，正文 `img` 块数必须 == `len(content.scenes)`，且每张 `naturalWidth > 100`；
 > 缺块用「段末置光标 → Enter → `input[type=file][accept*="image/webp"]` 上传对应 `sceneN.jpg`」定点补，
 > 不重建草稿、不重传其他图。补完写独立 evidence，不覆盖已 hash-pin 的 capture。
+> **v3.131.0 增补（坑 657）**：1146 期 8 场景初始 capture 只有 6 个正文 IMG；attempt1 补 scene1 后
+> `ok=True/count=8` 但 `https` 仍为 7；同一 `article_id` 重放并再补 scene3、scene7 后才满足
+> `body_img_blocks=8/ https=9/ body_https=8/ failed_blocks=0`。**单次 repair `ok=True` 不是最终判据**：每轮补图后
+> 保存→重开→同时核对 `body_img_blocks == len(content.scenes)` 与 `https == len(content.scenes)+1`；证据按 attempt
+> 分开写（如 `zhihu-image-repair-<issue>-attempt1-*.json`），绝不覆盖 hash-pinned `zhihu-capture.json`。
 >
 > ② **坑 561：视频号 4:3 分享卡片是独立槽，竖版 3:4 上传不会顺带覆盖它。**
 > 1128 期脚本只显式上传 `vertical-3-4.png`，`horizon-img-wrap` 仍是 720×405 视频帧。
@@ -8640,6 +8690,31 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.131.0 (2026-12-16) — 1146 期实跑：视频号登录恢复与假 BLOCKED / AI 标注保存前成功仍非持久 / 知乎多轮修复（坑 655-657、528/600/597 增补）
+
+**实测数据（DATE=2026-12-16，daily 522 帖）**
+- 8 场景 / 成片 **11,294,507 B / 153.89 s / 1920×1080**，锚点 121.5776 s（ratio **0.7900**）
+- 封面 **1,783,185 B**（1536×1152）/ **1,656,987 B**（1152×1536）；审核清单 **9,225 B**，十项合同全 true
+- 祝福「十二月已过了一半，愿你把这一年的收尾一件件做完，冷天里手脚暖、心里稳，我们一起翻开今天 AI 圈的新鲜事。」
+- 五平台 verified：公众号 `100002558` / 知乎 `2116397546453071495` / B站 `4273334` /
+  抖音 `v0d00fg10000dcgqh57og65ju7h1j7lg` / 视频号 `export/UzFfBgAAxNeAEGsZXEP6kszT4DCa5IR4KgUisN2Ft8OK8RmHyQ`
+- 05:32:31 视频号四探针全 302 → 粘性 `login_required`（16/17 done、无 DONE）；10:47 用户登录后清 block、
+  attempt 2 只补 `upload_channels`，11:14:43 DONE
+
+**新坑/增补（v3.131.0）**
+- **坑 655（514/619 增补）：视频号恢复：先权威验收再清 block；清后首次 tick 的 `SKIP owned job/child still active` 属正常，且必须归档旧 `<issue>-BLOCKED.json`。**
+  1146 期清 state 后旧 `1146-BLOCKED.json` 仍在，等待循环误报 BLOCKED；应 `mv` 成
+  `<issue>-BLOCKED.json.cleared-<ts>.json`。清后检查 `state.status=running`、`worker.attempts=2` 与
+  `worker-2` stream 增长，不另起 worker。
+- **坑 656（坑 600 增补）：视频号 AI 标注保存前回读成功仍不是持久 PASS。** 1146 `channels-upload-note.json`
+  记录保存前 `Contains AI-generated content`，重开 `channels-capture.json` 仍回落「选择视频标注」；写
+  `nonpersistent_fields`，发布前重设，不重传、不伪报 PASS。
+- **坑 657（560/597/612 增补）：知乎正文图块可能多轮丢失，单次 repair `ok=True` 不够。** 1146 期 8 场景初始
+  只有 6 个正文块；attempt1 补 scene1 后 `ok=True` 但 `https` 仍 7；同 `article_id` 重放并再补 scene3/7 后才
+  `body_img_blocks=8`、`https=9`。每轮保存→重开→双计数都通过才收口；修复证据按 attempt 分开写，不覆盖 capture。
+- **附：rainflow 502 降级证据。** rainflow 10 次全部 `HTTP 502 non_json`，elysiver 153B non_json，
+  `ai.prism.uno` 10/10 成功（8 场景 + 2 封面）；记录真实失败后再切 prism。
 
 ### v3.130.0 (2026-12-15) — 1145 期实跑：派生上传脚本正文实体断言 / 竖封面槽重跑判据（坑 651、653、528 增补）
 
