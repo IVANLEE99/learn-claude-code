@@ -1,13 +1,41 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.131.0
+version: 3.132.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.131.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.132.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.132.0 核心改进（2026-12-17 1147 期实跑：公众号登录墙文案假阳性 / 只读验收脚本的 playwright 路径 / rainflow 连续两期全失败，坑 660、641/528 增补）**
+>
+> 1147 期（DATE=2026-12-17）：daily **527 帖** → 8 场景成片 **9,689,177 B / 126.2 s / 1920×1080**，
+> 锚点 **95.7615 s（ratio 0.7588）**；封面 **1,885,681 B**（1536×1152）/ **1,795,473 B**（1152×1536）；
+> 审核清单 **6,315 B**（十项合同全 PASS）；祝福「十二月走到下半程，天冷夜长，愿你把要做的事排在白天做完，
+> 睡前留半小时给自己，我们接着看今天 AI 圈的新鲜事。」。五平台 verified：公众号 `100002573` /
+> 知乎 `2116704328824182527` / B站 `4278493` / 抖音 `v0200fg10000dchctafog65q8ll92l7g` /
+> 视频号 `export/UzFfBgAAxNaAPE5bDyX6kszT4DCahnSCF44U1zbW-sI1miSmnw`。
+>
+> ① **坑 641 增补：已登录的公众号首页本身就带「微信扫码查看你的一周创作总结」——「扫码」字样不是登录墙。**
+> 1147 期 02:03 公众号两次独立探针落扫码页是**真失效**（`/cgi-bin/home` 返回「登录超时，请重新登录」、
+> token 为空）；但 07:36 复查时页面已是 `/cgi-bin/home?...&token=327789235`、账号名 `Youngs羊示`，
+> 正文里仍有「你的创作周报已生成…微信扫码查看你的一周创作总结」。**判据固定为四元组：URL 是
+> `/cgi-bin/home` 且 token 非空、页面无「登录超时/使用账号登录/扫码登录」、能读到账号名（或可编辑正文）、
+> 且不是「微信扫码查看创作周报」这类业务文案。** 只读验收脚本（`wechat_accept_<issue>.py`）必须把这四项
+> 写成 `checks` 并落 evidence，禁止用一个 `/扫码/` 正则下结论。
+>
+> ② **坑 660：`python3 -I` 下写一次性只读验收脚本，必须手动注入系统 site-packages，否则 `ModuleNotFoundError: playwright`。**
+> 1147 的 `wechat_accept_1147.py` 首次运行即失败：`-I` 隔离会忽略 `PYTHONPATH`/用户 site，而 playwright
+> 装在 `/Users/yihuan/Library/Python/3.14/lib/python/site-packages`。**从当期 `login_probe_<issue>.py`
+> 原样抄这一行**：`sys.path.insert(0, '/Users/yihuan/Library/Python/3.14/lib/python/site-packages')`，
+> 再 `from playwright.sync_api import sync_playwright`；别改成 `pip install` 或换解释器。
+>
+> ③ **坑 528 增补：rainflow 连续两期全失败（1146 `HTTP 502 non_json`、1147 `non_json 16B` / `SSL_ERROR_SYSCALL`），
+> 不要为它空耗额度；按域名降级 prism 是正常路径。** 1147 的 8 张场景图 + 2 张封面：rainflow 全部
+> `attempt 1 fail non_json 16B`，elysiver `153B non_json`，`ai.prism.uno` 全部成功（场景 1672×941、
+> 封面 2,150,008 B / 2,044,916 B）。日志要逐张写 `bg_saved_from ai.prism.uno` 供降级审计。
+>
 > **🔴 v3.131.0 核心改进（2026-12-16 1146 期实跑：视频号登录恢复与假 BLOCKED 残留 / AI 标注「保存前成功≠持久」 / 知乎多轮缺图修复 / rainflow 502 降级，坑 655-657、528/600/597 增补）**
 >
 > 1146 期（DATE=2026-12-16）：daily **522 帖** → 8 场景成片 **11,294,507 B / 153.89 s / 1920×1080**，
@@ -124,6 +152,9 @@ version: 3.131.0
 > `iframe[src*=login]`）+ 左菜单见到 首页/草稿箱/发表记录 ≥2 项。证据写
 > `evidence/wechat-login-accept-<issue>.json`（`verdict` 必填），与视频号的
 > `channels-login-accept-<issue>.json` 并列。
+> **1147 增补**：已登录首页还可能带「你的创作周报已生成…微信扫码查看你的一周创作总结」这类**业务文案**，
+> 它同样含「扫码」但不是登录墙；判据固定为「URL `/cgi-bin/home` + token 非空 + 无『登录超时/使用账号登录/
+> 扫码登录』+ 读到账号名（或可编辑正文）」，并把四项写成 `checks` 落 evidence。
 > ② **坑 642：双平台同时失效时，清 block 后只补这两个 stage，不要重传已 verified 的三平台。**
 > 1143 停态是 15/17 stage done（仅 `upload_mp` + `upload_channels` pending）。处置：持 `1143-state.lock`
 > 经 `Controller.mutate` 清 `blocked`、`status='interrupted'`、`unblocked_by/from` 写清验收证据路径，
@@ -350,6 +381,9 @@ version: 3.131.0
 > **v3.131.0 增补（1146 实测）**：rainflow 10 次调用全部 `HTTP 502 non_json`，elysiver 返回 153B non_json，
 > `ai.prism.uno` 10/10 成功（8 场景 + 2 封面）。`covers.json` 的 `image_generation` 记录
 > `rainflow_ok=0, prism_ok=10`；遇到 502/非 JSON/超短响应按真实失败切下一端点，不要卡住或伪报 rainflow 成功。
+> **v3.132.0 增补（1147 实测）**：rainflow 8 场景 + 2 封面全部 `attempt 1 fail non_json 16B`（scene7 为
+> `SSL_ERROR_SYSCALL`），elysiver `153B non_json`，`ai.prism.uno` 全部成功（场景 1672×941、封面 2.15/2.04 MB）；
+> 日志逐张写 `bg_saved_from ai.prism.uno`。**连续两期 rainflow 全失败，失败一次即降级，不要重试到耗尽时间。**
 >
 > **🔴 v3.119.0 核心改进（2026-12-02 1132 期实跑：视频号 4:3 卡真因 / 知乎补图重跑 / 封面像素口径，坑 611-613）**
 >
@@ -8690,6 +8724,25 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.132.0 (2026-12-17) — 1147 期实跑：公众号登录墙文案假阳性 / 验收脚本 playwright 路径 / rainflow 连续全失败（坑 660、641/528 增补）
+
+**实测数据（DATE=2026-12-17，daily 527 帖）**
+- 8 场景 / 成片 **9,689,177 B / 126.2 s / 1920×1080**，锚点 95.7615 s（ratio **0.7588**）
+- 封面 **1,885,681 B**（1536×1152）/ **1,795,473 B**（1152×1536）；审核清单 **6,315 B**，十项合同全 PASS
+- 祝福「十二月走到下半程，天冷夜长，愿你把要做的事排在白天做完，睡前留半小时给自己，我们接着看今天 AI 圈的新鲜事。」
+- 五平台 verified：公众号 `100002573` / 知乎 `2116704328824182527` / B站 `4278493` /
+  抖音 `v0200fg10000dchctafog65q8ll92l7g` / 视频号 `export/UzFfBgAAxNaAPE5bDyX6kszT4DCahnSCF44U1zbW-sI1miSmnw`
+- 02:03 公众号两次独立探针落扫码页 → 粘性 `login_required`（16/17 done、无 DONE）；07:36 复查已登录，
+  `wechat_accept_1147.py` 只读验收 `LOGGED_IN` → 用户确认后清 block（BLOCKED marker 改名 `.cleared-20261217_080519.json`）
+  → 只补 `upload_mp` → 08:17 verified → 08:18:34 DONE
+
+**新坑/增补（v3.132.0）**
+- **坑 660：`python3 -I` 的一次性只读脚本必须注入系统 site-packages**，
+  `sys.path.insert(0, '/Users/yihuan/Library/Python/3.14/lib/python/site-packages')`，否则 `ModuleNotFoundError: playwright`。
+- **坑 641 增补：已登录公众号首页的「微信扫码查看你的一周创作总结」不是登录墙**；判据固定四元组并写 `checks`。
+- **坑 528 增补：rainflow 连续两期全失败（502 non_json / 16B non_json / SSL_ERROR_SYSCALL）**，
+  elysiver 153B non_json，prism 全成功；日志逐张写 `bg_saved_from ai.prism.uno`。
 
 ### v3.131.0 (2026-12-16) — 1146 期实跑：视频号登录恢复与假 BLOCKED / AI 标注保存前成功仍非持久 / 知乎多轮修复（坑 655-657、528/600/597 增补）
 

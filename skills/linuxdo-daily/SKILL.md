@@ -1,13 +1,46 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.42.0
+version: 16.43.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.42.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.43.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.43.0 核心改进（2026-12-17 1147 期实跑：永久缺失证据必须同 reason / 晚 arm 13 分钟全链跑通 / 祝福常量派生的锚点实测，坑 658-659、554/555·593 增补）**
+>
+> 1147 期（DATE=2026-12-17，触发 2026-12-16 22:35:00，epoch 1797431700；**22:48:12 才 arm，晚 13 分钟**）：
+> Source A **2216** / B **603** → 队列 **569** → 覆盖 **valid=568/569 errors=1**（1 条永久缺失 `3371005`）
+> → 二次过滤 **42** → daily **527**（全含正文）。报告 md **23,076 B** / press **7,762 B** / PDF **873,190 B**；
+> 成片 **9,689,177 B / 126.2 s / 1920×1080**，锚点 95.7615 s（ratio **0.7588**）；封面 1,885,681 B + 1,795,473 B；
+> 审核清单 6,315 B（十项合同全 PASS）；**08:18:34 DONE**。五平台 verified：公众号 `100002573` /
+> 知乎 `2116704328824182527` / B站 `4278493` / 抖音 `v0200fg10000dchctafog65q8ll92l7g` /
+> 视频号 `export/UzFfBgAAxNaAPE5bDyX6kszT4DCahnSCF44U1zbW-sI1miSmnw`。
+>
+> ① **坑 658（坑 470/540/554/555 增补）：permanent-gone 清单的每条证据必须与 `reason` 逐字一致；**
+> **同一 ID 的 retry 文件里混入过网络错误（`ERR_CONNECTION_CLOSED`）的，不能拿来当**
+> **`empty_deleted_private_or_unloaded` 的证据。** 1147 的 `3371005` 有 22 个 retry 文件，其中
+> `batch_browser_retry5.json` 是 `page.goto: net::ERR_CONNECTION_CLOSED`、origin `batch_browser_21.json`
+> 也是网络错误；`permanent_gone()` 会逐条校验 `rows[0].error == reason`，写进去直接
+> `Refusal(3, 'GONE evidence contradicts claim')`——粘性 identity refusal 比不写清单更糟（整晚卡死）。
+> 正确做法：**在全部 retry 里挑 ≥6（推荐 9）条同 ID、同 error、无 title 的纯 retry 证据**
+> （1147 用 `retry0-4 + retry6-9`，明确避开 retry5），`attempts == len(attempt_files)`、只写 basename。
+> 写完下一个 180 s tick 即 `permanent_gone=1 missing=0` → `crawl+merge VALIDATED`。
+>
+> ② **坑 593 增补：晚 arm 13 分钟也走完整链——不要因为「已经过点」去改窗口或补抓。**
+> 1147 到 22:48:12 才 arm（触发 22:35 已过），L1 立即放行、22:48:20 archive 完成、22:49 起抓取，
+> 按冻结的 BASE=2026-12-17 00:05 / CUTOFF=2026-12-15 16:05 跑到 08:18:34 DONE（daily 527）。
+> 晚启动只影响「能拿到多少帖」，不影响阶段完整性；唯一要确认的是 archive 不再重复搬中间态
+> （marker `1147-ARCHIVE-DONE.json` 已落盘即不再归档）。
+>
+> ③ **坑 659：派生祝福三常量（PREV/OLDER/OLDEST）时，OLDER/OLDEST 必须逐字取自上一期**
+> **`_scheduler_<prev>.py` 的当前常量，而不是照抄上一期派生器里的 `BLESSING_CONST_OLD` 块。**
+> 1146→1147 派生时，1146 的 `OLDEST_BLESSING` 是「我们一起看看 AI 圈的新消息。」（1143 原句，无「今天」），
+> 而 1146 派生器的常量块里写的是带「今天」的版本——照抄会 `apply_once` 断言 0 命中，整套派生停在工作区前。
+> 纪律：派生器里每个「整块常量替换」的锚点，先 `grep`/`ast` 对**上一期真实文件**实测并打印，
+> 再写进派生器；0 命中时先比对真实常量，不要猜。
+>
 > **🔴 v16.42.0 核心改进（2026-12-16 1146 期实跑：`source` block 的运营解封 / 清 block 后残留假 `BLOCKED` 信号 / 视频号恢复只补 `upload_channels`，坑 654、475/514 增补）**
 >
 > 1146 期（DATE=2026-12-16，触发 2026-12-15 22:35:00，epoch 1797345300）：Source A **2220** / B **617** →
@@ -447,6 +480,10 @@ version: 16.42.0
 > **1136 增补（坑 554/555）**：1136 的 `3303740` 在 `batch_browser_15.json` + `retry0..7` 共 9 条
 > 一致 `empty_deleted_private_or_unloaded`、无 title；写 `data/1136-permanent-gone.json` 后下一 tick
 > 立即 `START downstream`。单 ID 也要立即写，不要等 retry 文件堆到几十个。
+> **1147 增补（坑 658）**：证据必须**同 error**。1147 `3371005` 的 22 个 retry 里有网络错误
+> （`ERR_CONNECTION_CLOSED`），origin batch 也是网络错误；清单里只能放 `retry0-4 + retry6-9`
+> 这类纯 `empty_deleted_private_or_unloaded` 的 9 条，否则 `permanent_gone()` 直接
+> `Refusal(3) GONE evidence contradicts claim`（粘性 identity refusal，比不写更糟）。
 >
 > ② **坑 593：晚于触发时刻 arm 时，不要「补跑」也不要改窗口，直接 arm 让它追赶。**
 > 1131 在 00:37 才执行 `_arm_1131.sh`，比触发晚 2 小时。正确做法：什么都不用调，
@@ -454,6 +491,8 @@ version: 16.42.0
 > BASE=2026-12-01 00:05 / CUTOFF=2026-11-29 16:05 开始——**不要为了「补上那 2 小时」去
 > 改 CUTOFF 或加宽窗口**，那会让当日报告与前后期口径不可比（同坑 581）。
 > 晚启动唯一真实代价是**拿到的帖子比正常时少**（1131 队列 483 vs 1130 的 343 属正常波动）。
+> **1147 增补**：22:48:12 arm（晚 13 分钟）→ 22:48:20 archive → 22:49 起抓 → 08:18:34 DONE（daily 527），
+> 全链完整；不要因为「已经过点」改 BASE/CUTOFF 或补抓，只确认 archive marker 已落盘、不会二次归档。
 >
 > ③ **坑 594：`bash data/_l3_tick_*.sh` 可能被权限分类器瞬时拒绝，等价入口是 `python3 -I data/_scheduler_*.py tick`。**
 > 1131 巡检中一次 `_l3_tick_1131.sh` 返回 `Permission for this action was denied by the Claude Code
@@ -2679,6 +2718,28 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.43.0 (2026-12-17) — 1147 期实跑：永久缺失证据同 reason / 晚 arm 13 分钟 / 祝福常量锚点（坑 658-659、554/555·593 增补）
+
+**实测数据（DATE=2026-12-17，触发 2026-12-16 22:35:00，epoch 1797431700；22:48:12 晚 arm）**
+- Source A **2216** / B **603** → 队列 **569** → 覆盖 **valid=568/569 errors=1**；
+  永久缺失 1 条 `3371005`（清单用 `retry0-4 + retry6-9` 共 9 条）；二次过滤 **42** → daily **527**
+- 报告 md **23,076 B** / press **7,762 B** / PDF **873,190 B**；成片 **9,689,177 B / 126.2 s / 1920×1080**，
+  锚点 95.7615 s（ratio **0.7588**）；封面 1,885,681 B / 1,795,473 B；审核清单 6,315 B；**08:18:34 DONE**
+- 五平台：公众号 `100002573` / 知乎 `2116704328824182527` / B站 `4278493` /
+  抖音 `v0200fg10000dchctafog65q8ll92l7g` / 视频号 `export/UzFfBgAAxNaAPE5bDyX6kszT4DCahnSCF44U1zbW-sI1miSmnw`
+- 时间线：22:48:12 arm → 22:48:20 archive → 22:49 抓取 → 00:09:29 覆盖通过启动下游 →
+  01:40–01:59 四平台 verified → 02:03 公众号落 `login_required`（16/17 done、无 DONE）→
+  07:36 复查发现已登录、只读验收 `LOGGED_IN` → 用户确认后清 block（并改名 BLOCKED marker）→
+  08:17 `upload_mp` verified → 08:18:34 DONE
+
+**新坑/增补（v16.43.0）**
+- **坑 658（470/540/554/555 增补）：清单每条证据必须与 `reason` 同 error。** 1147 `3371005` 的 retry5
+  与 origin batch 都是网络错误，不能当 `empty_deleted_private_or_unloaded` 证据，否则
+  `Refusal(3) GONE evidence contradicts claim`；用 9 条纯 retry 证据解锁。
+- **坑 659：祝福常量派生锚点必须先对上一期真实文件实测。** 1146 的 `OLDEST_BLESSING` 无「今天」，
+  照抄 1146 派生器的常量块会 0 命中；0 命中先打印真实常量再改，不要猜。
+- **坑 593 增补：晚 arm 13 分钟仍全链跑通**（22:48 → 08:18 DONE），不要改窗口或补抓。
 
 ### v16.42.0 (2026-12-16) — 1146 期实跑：source block 解封 / 假 BLOCKED 残留 / 视频号恢复只补 channels（坑 654、475/514 增补）
 
