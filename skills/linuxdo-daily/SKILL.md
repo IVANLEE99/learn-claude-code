@@ -1,13 +1,47 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.43.0
+version: 16.44.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.43.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.44.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.44.0 核心改进（2026-12-18 1148 期实跑：worker 把 child.pid 认成别的 worker 空转 17 次 / 身份澄清写进 scheduler.prompt() / source block 续跑一次过，坑 661、520/654 增补；662-663 见 ai-news-factory v3.133.0）**
+>
+> 1148 期（DATE=2026-12-18，触发 2026-12-17 22:35:00，epoch 1797518100）：
+> 22:36:45 Source A 三次 `scroll 10: 0 rows` 落 `kind=source` 粘性 block；08:41 用户确认后清 block，
+> Source A **2218** / B **599** → 队列 **584** → 覆盖 **valid=584/584 errors=0**（0 永久缺失）
+> → 二次过滤 **52** → daily **532**（全含正文）。报告 md **14,575 B** / press **6,899 B** / PDF **724,746 B**；
+> 成片 **7,518,131 B / 115.93 s / 1920×1080**，锚点 81.689 s（ratio **0.7047**）；封面
+> **1,929,002 B**（1536×1152）/ **1,818,012 B**（1152×1536）；审核清单 **3,969 B**；**18:29:06 DONE**。
+> 五平台 verified：公众号 `100002612` / 知乎 `2117245312758826309` / B站 `4286419` /
+> 抖音 `v0300fg10000dcie9r7og65goa0gia9g` / 视频号 `export/UzFfBgAAxNGAAD9eGE_HkszT4DCaBkj--hLI2b9WQ2q9b_JrqA`。
+>
+> ① **坑 661（坑 520 增补）：resumed worker 把 `state.worker.child.pid` / `job.lock.owner.json` 里的 PID 当成「另一个 worker 在持锁」，attempt 2–17 连转 16 轮、约 $45。**
+> 01:47–11:33 每段 worker 只读 1–4 次 status 就 exit 0 并输出「另一个 worker 持有 1148 job lease，
+> 本会话不持有继承租约，不启动第二个 worker，不改产物」——但那个 PID **就是它自己**（headless CLI
+> 进程即 `state.worker.child.pid`；`tick` 返回 `SKIP owned job/child still active` 是持有租约时的正常健康回答）。
+> **唯一租约判据是继承的 fd 环境变量 `PIPELINE_<issue>_JOB_FD` / `PIPELINE_<issue>_JOB_TOKEN`：存在即持锁，必须自己干。**
+> **修法：把身份澄清写进 `_scheduler_<issue>.py` 的 `prompt()` 顶部**（每个 attempt 都读得到），
+> 不要只写进 `.pipeline-prompts-<date>.md`（1148 实测只有 attempt 9 打开过那份文件）；
+> 清 `session_id` 也治不了（attempt 9–17 换了新会话仍在转）。直到 attempt 18 自己追进程祖先链
+> （bash → claude worker → `_run downstream`）才确认是本人并开始干活。
+> 附：改完 `prompt()` 后 `_derive_<issue>.py --check` 会因 `status != 'waiting'` 断言失败——它只是开跑前校验器，
+> 运行中调度器不校验 prompt hash，无需回滚。
+>
+> ② **坑 654 增补：1148 的 `source` block 同样是 3× `scroll 10: 0 rows`（代理瞬断），清 block + 归档 marker 后从 checkpoint 续跑一次过（Source A 2218 / B 599），未重抓任何已完成批次。**
+> 时间线：22:36:45 block → 08:41 用户确认清 block → 09:46 daily 532 → 09:54–09:57 report/press/PDF →
+> 12:12–12:33 content/audit/covers/video/articles/publish → 13:06 公众号、14:49 知乎、15:26 B站、16:16 抖音 →
+> 18:05 视频号权威验收通过 → 18:28 视频号 verified → 18:29:06 DONE。
+>
+> ③ **worker 静默 15 分钟被 L2 回收（attempt 18 → 19）是正常自愈**：磁盘 checkpoint 保留、租约自动重发，
+> 不要手动 reclaim、不要起第二个 worker（1148 实测 attempt 18 14:10 起静默，14:26 attempt 19 接管后接着修知乎 capture）。
+>
+> ④ **视频号 wujie 探针与知乎 capture 计数两个坑见 ai-news-factory v3.133.0（坑 662-663）**；它们曾伪装成
+> 「反复 `login_required`」，实际上是 shadow DOM 没穿透的假阴性。
+>
 > **🔴 v16.43.0 核心改进（2026-12-17 1147 期实跑：永久缺失证据必须同 reason / 晚 arm 13 分钟全链跑通 / 祝福常量派生的锚点实测，坑 658-659、554/555·593 增补）**
 >
 > 1147 期（DATE=2026-12-17，触发 2026-12-16 22:35:00，epoch 1797431700；**22:48:12 才 arm，晚 13 分钟**）：
@@ -758,6 +792,14 @@ version: 16.43.0
 > **边界二（1141 增补，解封后）**：operator 清掉粘性 block 后起的**第一段** worker 往往只做「读 status +
 > 校验产物 sha256」两条只读命令就 `success` 退出（1141 attempt 2 实测），这不是故障也不是要升级的信号——
 > 同样清零 `next_retry_epoch` 再 tick，下一段会真正动手（attempt 3 在 13 分钟内完成视频号上传）。
+> **边界三（1148 增补，坑 661）：worker 把 `state.worker.child.pid` / `1148-job.lock.owner.json` 里的 PID
+> 当成「另一个 worker 持有租约」而只读退出——它就是你自己。** 1148 attempt 2–17 连转 16 轮（约 $45）：
+> 每段只读 status 后输出「另一个 worker 在跑，本会话没有继承租约」，其实 headless CLI 进程就是
+> `state.worker.child.pid`，`tick` 的 `SKIP owned job/child still active` 是持锁期的正常健康回答。
+> **唯一判据：继承的 `PIPELINE_<issue>_JOB_FD` / `PIPELINE_<issue>_JOB_TOKEN` 存在 ⇔ 租约在手，必须自己做 stage 工作。**
+> 修法是把这段身份澄清写进 `_scheduler_<issue>.py` 的 `prompt()` 顶部（每个 attempt 都能看到）；
+> 写进 `.pipeline-prompts-<date>.md` 无效（1148 只有 attempt 9 打开过），清 `session_id` 也无效
+> （新会话 attempt 9–17 照样转）。
 >
 > ③ **坑 521：第三方来源平台名要清的是「正文和平台简介」，不只是口播字幕。**
 > 1122 的审核第 3 条只覆盖 `content.json` 的 voiceover 与 scenes 标题，于是来源平台名一路留在
@@ -2718,6 +2760,36 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.44.0 (2026-12-18) — 1148 期实跑：worker 身份误判空转 16 轮 / 身份澄清进 scheduler.prompt() / source block 续跑一次过（坑 661、520/654 增补）
+
+**实测数据（DATE=2026-12-18，触发 2026-12-17 22:35:00，epoch 1797518100）**
+- Source A **2218** / B **599** → 队列 **584** → 覆盖 **valid=584/584 errors=0**（0 条永久缺失）；
+  二次过滤 **52** → daily **532**（全含正文）；`gone_ids` 无
+- 报告 md **14,575 B** / press **6,899 B** / PDF **724,746 B**（5 页）；成片
+  **7,518,131 B / 115.93 s / 1920×1080**（7 幕），锚点 81.689 s（ratio **0.7047**）；
+  封面 **1,929,002 B**（1536×1152）/ **1,818,012 B**（1152×1536）；审核清单 **3,969 B**；**18:29:06 DONE**
+- 五平台：公众号 `100002612` / 知乎 `2117245312758826309` / B站 `4286419` /
+  抖音 `v0300fg10000dcie9r7og65goa0gia9g` / 视频号 `export/UzFfBgAAxNGAAD9eGE_HkszT4DCaBkj--hLI2b9WQ2q9b_JrqA`
+- 时间线：22:36:45 Source A 3× `scroll 10: 0 rows` → 粘性 `source` block → 08:41 用户确认清 block
+  （marker 改名 `.cleared-20261218_084124.json`）→ 09:46 daily 532 → 09:54–09:57 report/press/PDF →
+  12:12 content → 12:17 audit → 12:20 covers → 12:26 video → 12:33 articles/publish →
+  13:06 公众号 → 14:49 知乎 → 15:26 B站 → 16:16 抖音 → 18:05 视频号权威验收 → 18:28 verified → 18:29:06 DONE
+
+**新坑/增补（v16.44.0）**
+- **坑 661（520 增补）：worker 把 `state.worker.child.pid` 认成别的 worker，16 轮空转（约 $45）。**
+  attempt 2–17（01:47–11:33）每段只读 status 就 exit 0，输出「另一个 worker 持有 1148 job lease」；
+  实际那个 PID 就是它自己（headless CLI 进程 = `state.worker.child.pid`），`tick` 的
+  `SKIP owned job/child still active` 是持锁期正常回答。唯一租约判据 = 继承的
+  `PIPELINE_<issue>_JOB_FD` / `PIPELINE_<issue>_JOB_TOKEN` 环境变量；**修法：身份澄清写进
+  `_scheduler_<issue>.py` 的 `prompt()` 顶部**（写进 `.pipeline-prompts-<date>.md` 无效，只有 attempt 9 读过；
+  清 `session_id` 也无效，新会话 attempt 9–17 仍转）。attempt 18 追进程祖先链自行确认后才开始干活。
+- **坑 654 增补：source block 续跑一次过。** 1148 的 3× `scroll 10: 0 rows` 清 block + 归档 marker 后
+  Source A 2218 / B 599，未重抓任何已完成批次。
+- **附：worker 静默 15 分钟被 L2 回收（attempt 18→19）是正常自愈**，checkpoint 保留、租约自动重发，
+  不要手动 reclaim、不要起第二个 worker。
+- **附：`_derive_<issue>.py --check` 在运行中会因 `status != 'waiting'` 断言失败**——它只是开跑前校验器，
+  调度器运行时不校验 prompt hash。
 
 ### v16.43.0 (2026-12-17) — 1147 期实跑：永久缺失证据同 reason / 晚 arm 13 分钟 / 祝福常量锚点（坑 658-659、554/555·593 增补）
 

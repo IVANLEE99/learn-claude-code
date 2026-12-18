@@ -1,13 +1,47 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.132.0
+version: 3.133.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.132.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.133.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.133.0 核心改进（2026-12-18 1148 期实跑：视频号 wujie 探针不穿透 shadow DOM 假阴性 5 轮 / CDP 9222 断连同 profile 拉起 / 知乎 https 封面计数 7 vs 8，坑 662-663、619/548 增补）**
+>
+> 1148 期（DATE=2026-12-18）：daily **532 帖** → 7 场景成片 **7,518,131 B / 115.93 s / 1920×1080**，
+> 锚点 **81.689 s（ratio 0.7047）**；封面 **1,929,002 B**（1536×1152）/ **1,818,012 B**（1152×1536）；
+> 审核清单 **3,969 B**；祝福「十二月的清晨，愿你出门有暖意，忙碌有回响，也给自己留一点从容，我们
+> 一起看看今天的 AI 新消息。」。五平台 verified：公众号 `100002612` / 知乎 `2117245312758826309` /
+> B站 `4286419` / 抖音 `v0300fg10000dcie9r7og65goa0gia9g` /
+> 视频号 `export/UzFfBgAAxNGAAD9eGE_HkszT4DCaBkj--hLI2b9WQ2q9b_JrqA`。
+>
+> ① **坑 662（坑 619/546 增补，视频号）：wujie 编辑器的可编辑控件在 shadow DOM 里，普通 `document.querySelectorAll`
+> 数不到 → 探针 `editable=false` 假阴性，把已登录账号连判 5 轮 `login_required`。**
+> 1148 从 12:41 起反复报 `/platform/post/create` 与 `/platform/draftListManager` 为 `empty.html`/无可编辑表单；
+> 实际 `/platform/post/create`（wujie shell）下有 **23–24 个可编辑控件**，但要 **穿透 shadow DOM**
+> （`querySelectorAll('*')` 里 `el.shadowRoot` 递归）或用 `page.frames` 的 `/micro/content/post/create` 子 frame 才数得到；
+> 实测子 frame 内 24 个（短标题 input、合集 input、视频 `input[type=file]`、话题 textarea 等）。
+> **判据**：权威只读验收必须穿透 shadow DOM（`hasWujie && shadow_nodes>20 && editable>0`，1148 实测
+> `shadow_nodes=2619 / editable=48`（两层 alias）/ 子 frame 24）；`empty.html` 出现在 iframe `src` 里不代表未登录——
+> 1148 子 frame 的 URL 就是 `/micro/content/post/create`，但同一时刻外层 shell 的 iframe src 仍是 `empty.html`。
+> **另一个前提**：CDP 9222 断连（`connect_over_cdp ECONNREFUSED 127.0.0.1:9222`，上传 Chrome 已退出、无监听）
+> 时所有探针都会失败——用**原 profile `~/Library/Caches/ms-playwright-mcp/mcp-chrome-10b76e5`**
+> 重新拉起 `/Applications/Google Chrome.app`（`--user-data-dir=... --remote-debugging-port=9222 --no-first-run`），
+> 不动 profile 内容、不重建、不 kill 其他 Chrome；拉起后登录态仍在，一次探针通过即清 block 续跑（1148 18:05 验收 → 18:20 tick → 18:28 verified）。
+>
+> ② **坑 663（坑 548/560 增补，知乎）：capture 重写时把封面图检测切掉，`https` 从 8 掉到 7，
+> 且正文起止要用编辑器 `editorText`。** 1148 知乎首轮 capture 报
+> `AssertionError: ('body https image count != article images', 6, 7)`（坑 560：scene6 正文图块丢失），
+> 原地补图后重跑 capture 时脚本被重写，`coverImgs` 过滤条件（`/zhimg\.com|pic-private/ && ! /static\.zhihu/ && naturalWidth>100`）
+> 误把封面排除 → `https=7` 而不是预期的 `len(scenes)+1=8`。修法：封面计数改
+> `^https:` 且排除 `wechat-share-logo` 且 `naturalWidth>100`；正文 `body_start/body_end` 取
+> `div.public-DraftEditor-content` 的 `innerText` 而非整页 `body.innerText`（1148 用
+> `editorText: (document.querySelector('div.public-DraftEditor-content')||{}).innerText`，`body=st['editorText'] or st['body']`）。
+> 最终 `{real_imgs:7, https:8, body_img_blocks:7, chips:['开发工具']}` 才 verified。
+> 修复证据单独写 `zhihu-image-repair-<issue>.json`，不覆盖 capture。
+>
 > **🔴 v3.132.0 核心改进（2026-12-17 1147 期实跑：公众号登录墙文案假阳性 / 只读验收脚本的 playwright 路径 / rainflow 连续两期全失败，坑 660、641/528 增补）**
 >
 > 1147 期（DATE=2026-12-17）：daily **527 帖** → 8 场景成片 **9,689,177 B / 126.2 s / 1920×1080**，
@@ -374,6 +408,10 @@ version: 3.132.0
 > wujie iframe 内 `input + textarea + [contenteditable=true] > 0`（1142 实测 **24**）且无 `login.html`
 > 跳转 = `LOGGED_IN`。证据固定写 `evidence/channels-login-accept-<issue>.json`（含 `verdict`），
 > 脚本放 `news-pipeline/<date>/scripts/channels_accept_<issue>.py`；清 block 只走 `Controller.mutate`。
+> **1148 增补（坑 662）**：数这些控件必须**穿透 shadow DOM**（`el.shadowRoot` 递归）或直接查
+> `/micro/content/post/create` 子 frame；只用 `document.querySelectorAll` 外层会数到 0 → 假阴性 `login_required`
+> （1148 连续 5 轮误判，18:05 穿透后 24 控件、18:28 verified）。同时先确认 CDP 9222 活着
+> （`curl /json/version`）；断连时用**原 profile** 重新拉起 Chrome，不动 profile、不重建。
 >
 > ④ **附：rainflow 502 时的端点降级。** 1133 期生成阶段 rainflow 持续 502（`error code: 502`），
 > 封面与场景脚本在**日志记录真实失败后**把 prism 提前并降级成功；这是契约允许的「真实失败才切 prism」。
@@ -744,6 +782,10 @@ version: 3.132.0
 > 1126 期回读 `real_imgs=3` 而 `https=9`（8 张正文图 + 1 封面），`blob_or_failed_imgs=[]`；
 > `real_imgs` 是编辑器当前已渲染层计数，不代表图片落库数量。**判据**：`https` 图数 == 预期图数且无
 > blob/失败图才算通过；capture 同时写 `https` 与 `real_imgs` 并说明差异。
+> **1148 增补（坑 663）**：重写 capture 脚本时别把封面计数过滤切丢——1148 改成只算 `zhimg.com|pic-private && !static.zhihu`
+> 后 `https` 掉到 7（封面被排除），期望是 `len(scenes)+1=8`；改用 `^https:` 且排除 `wechat-share-logo` 且
+> `naturalWidth>100` 后恢复 8。正文起止从 `div.public-DraftEditor-content` 的 `innerText` 取，
+> 不要用整页 `body.innerText`（整页含侧栏/推荐文）。
 
 > **🔴 v3.109.0 核心改进（2026-11-25 1125 期实跑：视频号封面槽被预填 / 长跑脚本日志不可见 / Playwright 无超时静默卡死 / 视频号登录墙假阴性，坑 541-544）**
 >
@@ -8724,6 +8766,29 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.133.0 (2026-12-18) — 1148 期实跑：视频号 wujie 探针不穿透 shadow DOM 假阴性 / CDP 9222 断连同 profile 拉起 / 知乎 https 封面计数（坑 662-663、619/548 增补）
+
+**实测数据（DATE=2026-12-18，daily 532 帖）**
+- 7 场景 / 成片 **7,518,131 B / 115.93 s / 1920×1080**，锚点 81.689 s（ratio **0.7047**）
+- 封面 **1,929,002 B**（1536×1152）/ **1,818,012 B**（1152×1536）；审核清单 **3,969 B**
+- 祝福「十二月的清晨，愿你出门有暖意，忙碌有回响，也给自己留一点从容，我们一起看看今天的 AI 新消息。」
+- 五平台 verified：公众号 `100002612` / 知乎 `2117245312758826309` / B站 `4286419` /
+  抖音 `v0300fg10000dcie9r7og65goa0gia9g` / 视频号 `export/UzFfBgAAxNGAAD9eGE_HkszT4DCaBkj--hLI2b9WQ2q9b_JrqA`
+- 时间线：12:12 content → 12:17 audit → 12:20 covers → 12:26 video → 12:33 articles/publish →
+  13:06 公众号 → 14:49 知乎 → 15:26 B站 → 16:16 抖音 → 12:41–17:59 视频号反复 `login_required`（假阴性）→
+  18:05 CDP 9222 重拉 Chrome + 穿透 shadow DOM 验收通过 → 18:20 清 block tick → 18:28 视频号 verified → 18:29:06 DONE
+
+**新坑/增补（v3.133.0）**
+- **坑 662（619/546 增补）：视频号 wujie 探针必须穿透 shadow DOM。** 只用 `document.querySelectorAll` 外层数到 0 →
+  `editable=false` 假阴性，把已登录账号连判 5 轮 `login_required`；穿透 `el.shadowRoot` 后
+  `/platform/post/create` 有 `shadow_nodes=2619 / editable=48`（子 frame `/micro/content/post/create` 24 控件）。
+  iframe `src=empty.html` 不代表未登录。CDP 9222 断连（上传 Chrome 退出）时先用原 profile
+  `mcp-chrome-10b76e5` 重新拉起（不动 profile、不重建），再用同一标签 `/platform` 水合 → `/platform/post/create` 验收。
+- **坑 663（548/560 增补）：知乎 capture 重写别切丢封面计数。** 封面过滤改回 `^https:` 且排除 `wechat-share-logo`
+  且 `naturalWidth>100`（1148 从 `https=7` 恢复到 `https=8 == len(scenes)+1`）；正文起止取
+  `div.public-DraftEditor-content` 的 `innerText`，不要整页 `body.innerText`。
+- **附（知乎缺图正例）**：首轮 capture 6/7 → 按坑 560 原地补 scene6（未重建草稿）→ 7/7 + `body_img_natural_widths=[1440×5,1672,1440]` verified。
 
 ### v3.132.0 (2026-12-17) — 1147 期实跑：公众号登录墙文案假阳性 / 验收脚本 playwright 路径 / rainflow 连续全失败（坑 660、641/528 增补）
 
