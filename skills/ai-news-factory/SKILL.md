@@ -1,13 +1,46 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.133.0
+version: 3.134.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.133.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.134.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.134.0 核心改进（2026-12-18/19 1149 期实跑：sorenna 新端点上线并首选 / sorenna SSL 瞬断的降级姿势 / 上传 Chrome daemon 冷启 / 知乎首跑 clear 报错重跑即过，坑 667-670）**
+>
+> 1149 期（DATE=2026-12-19）：daily **448 帖** → 7 场景成片 **7,734,533 B / 117.04 s / 1920×1080**，
+> 锚点 **91.6293 s（ratio 0.7829）**；封面 **1,747,841 B**（1536×1152）/ **1,745,457 B**（1152×1536）；
+> 审核清单 **4,279 B**（十项合同全 PASS）；祝福「十二月渐入深冬，愿你按自己的节奏把手里的事一件件做成，累了就歇一歇，我们一起看看今天 AI 圈的新消息。」。
+> 五平台 verified：公众号 `100002626` / 知乎 `2117411536536917373` / B站 `4289330` /
+> 抖音 `v0200fg10000dcilpm7og65qer0ek770` / 视频号 `export/UzFfBgAAxKWBSDRnPWTHkszT4DCarDQdX3ZUa9oDJk47P0a4GQ`。
+> 上传顺序实测：公众号 00:09 → 知乎 00:14 → B站 00:18 → 抖音 00:19 → 视频号 00:24（坑 598 口径依旧）。
+>
+> ① **坑 667：用户 2026-12-18 给出新生图端点 `https://sorenna.xyz/v1`（OpenAI 兼容，模型 `gpt-image-2.6`，备选 `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst`），本期起端点顺序改为 sorenna → rainflow → prism。**
+> 落位方式：`~/.claude/settings.json` 的 `env` 新增 `GEN_IMG_API_URL_003` / `GEN_IMG_API_KEY_003` / `GEN_IMG_MODEL_003`（写前 `cp` 备份成 `settings.json.bak-sorenna-<ts>`，权限 600）；
+> 脚本仍按 **hostname** 判身份（`'sorenna' in host` → rank 0），`api_url()` 用 `base + /images/generations`（base 已含 `/v1`，不得重复 `/v1/v1`）。
+> **sorenna 无需 `/studio/v1`、无需固定 size**：`size` 先传目标尺寸（如 `1536x1152` / `1152x1536`），失败再退回 `auto`；请求体 `response_format: b64_json`、`n: 1`、`-m 300`。
+> 1149 实测：7 张场景图中 **scene2/3/4/7 由 sorenna 出图**（1672×940/941），scene1/5/6 在 sorenna 连续 `rc=35` 后降级 rainflow；两张封面背景也都由 sorenna 出（1,969,574 B / 1,965,846 B，再经本地 PIL 排字成 1536×1152 / 1152×1536）。
+> 日志必须逐张写 `endpoint sorenna sorenna.xyz gpt-image-2.6 keylen <n>` 与 `bg_saved_from sorenna ...`，供降级审计；密钥只打 keylen。
+>
+> ② **坑 668：sorenna 的典型瞬断是 `curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL`（走代理和不走代理都会出现），按「一次尝试 = 代理一次 + 直连一次」再切换下一端点，不要在同一端点上死循环。**
+> 1149 实测：同一个 sorenna 端点，前一张 2 MB 正常落盘，下一张就 `rc=35`；间隔一轮（下一张）又恢复成功。
+> **做法**：`tries = [use_proxy, direct]`（sorenna 两种都试），两次都失败**立即**降级 rainflow（rainflow 仍走 `-x http://127.0.0.1:7897`、`size=auto`、保留 `/studio/v1`），仍失败再降级 prism。
+> scene1 首跑是「代理失败 → 直连失败 → rainflow 成功」，供判据参照。不要把 `rc=35` 记成「端点额度耗尽」，也不要因此改 endpoint 顺序。
+>
+> ③ **坑 669：上传阶段的第一步必须检测 CDP 9222，没有就先用 `templates/browser_daemon.py` 拉起上传 daemon，再跑只读 `login_probe`。**
+> 1149 00:00 上传前 `curl -sS -m 5 http://127.0.0.1:9222/json/list` 返回 `curl: (7) Failed to connect ... port 9222`、`ps` 无 daemon；
+> 直接起 `browser_daemon.py`（daemon_pid 26517，`DAEMON_START chrome=/Applications/Google Chrome.app/... profile=~/Library/Caches/ms-playwright-mcp/mcp-chrome-10b76e5 port=9222`，Chrome 159）后，
+> 只读探针五平台全部 `login_redirect: false`、公众号 `/cgi-bin/home?...token=327789235` 有 token，**登录态保留**（坑 662 增补的「同 profile 拉起」在线程里已验过一次）。
+> **顺序铁律**：`curl 9222/json/version` → 不通才起 daemon（**不要**用 Playwright launch 替代 daemon，坑 199）→ 等 `Browser` 字段返回 → 只读探针 → 才开上传脚本。
+>
+> ④ **坑 670：知乎上传首跑在 `[clear]` 阶段 Playwright `evaluate` 报错（编辑器 `div.public-DraftEditor-content` 尚未挂载），不是上传失败——只读确认 `/write` 页面「草稿备份 / 请输入正文」已就绪后原样重跑同一脚本即可。**
+> 1149 05 分钟前首跑：`zhihu_upload_1149.py` 第 953 行 `step_clear` → `page.evaluate` 抛错，页面当时正文显示「请输入正文」、`draft True`；
+> 只读检查 `after wait draft True` 后原样重跑：`clear -> bodyLen 0 videos 0 blocks 1` → 正文 3199 字 40 块 → 7 图 `naturalWidths [1440×6, 1672]` → 视频卡 ~10 s 出现 → 话题 `['人工智能','大模型','开发工具']` → `ZHIHU_DRAFT_OK`，
+> 最终 capture `{https:8, real_imgs:7, body_img_blocks:7, failed_blocks:0, reloaded_after_save:true}` 一次 verified。
+> **纪律**：`step_clear` 这类早失败发生在你动手之前，不消耗编辑内容；不要删草稿、不要换 article_id、不要先写 capture——先只读确认页面就绪再重跑。
+>
 > **🔴 v3.133.0 核心改进（2026-12-18 1148 期实跑：视频号 wujie 探针不穿透 shadow DOM 假阴性 5 轮 / CDP 9222 断连同 profile 拉起 / 知乎 https 封面计数 7 vs 8，坑 662-663、619/548 增补）**
 >
 > 1148 期（DATE=2026-12-18）：daily **532 帖** → 7 场景成片 **7,518,131 B / 115.93 s / 1920×1080**，
@@ -350,7 +383,8 @@ version: 3.133.0
 > 1134 的 `gen_scenes_1134.py` / `gen_covers_1134.py` 仍写 `('', '_000', '_001', '_002')`，
 > 用户明确 `GEN_IMG_API_URL_003` 是 rainflow；本期 rainflow 恰在无后缀才没出事。
 > 正确做法：遍历 `env` 里所有 `re.fullmatch(r'GEN_IMG_API_URL(_\d+)?', k)`，按 hostname 分类，
-> rainflow 排第一；不要按 `_000/_003` 后缀判身份，也不要只枚举固定四个。
+> **端点顺序（2026-12-19 起，坑 667）：sorenna → rainflow → prism → elysiver**；判身份只看 hostname（`sorenna.xyz` / `rainflow` / `prism`），
+> 不要按 `_000/_003` 后缀判身份，也不要只枚举固定四个（用户会改编号；1149 起 `_003` 就是 sorenna）。
 >
 > ④ **坑 626：GEN_IMG 探针只打 set/empty/keylen，禁止打印密钥前缀。**
 > 1133/1134 的 `_probe_genimg_*.py` `mask()` 会打印 `v[:6]+'...'`；prompt 明确「日志只打
@@ -8766,6 +8800,14 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.134.0 (2026-12-19) — 1149 期实跑：sorenna 生图端点上线 / SSL 瞬断降级 / 上传 daemon 冷启 / 知乎 clear 首跑失败（坑 667-670）
+
+- **坑 667：端点顺序改为 sorenna → rainflow → prism**（`GEN_IMG_API_URL_003`，`gpt-image-2.6`，`base + /images/generations`，size 先目标尺寸再 auto）。
+- **坑 668：sorenna `rc=35 SSL_ERROR_SYSCALL` 是瞬断**，代理/直连各试一次即降级，不当额度耗尽。
+- **坑 669：上传前 `curl 9222` 不通就先起 `templates/browser_daemon.py`**，再只读探针，再上传。
+- **坑 670：知乎首跑 `[clear]` 的 Playwright evaluate 报错是编辑器未就绪**，只读确认后原样重跑即可。
+- 1149 实测：7 场景 + 2 封面，sorenna 出 4 场景 + 2 封面背景；五平台一次存草稿成功。
 
 ### v3.133.0 (2026-12-18) — 1148 期实跑：视频号 wujie 探针不穿透 shadow DOM 假阴性 / CDP 9222 断连同 profile 拉起 / 知乎 https 封面计数（坑 662-663、619/548 增补）
 

@@ -1,13 +1,52 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.44.0
+version: 16.45.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.44.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.45.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.45.0 核心改进（2026-12-18/19 1149 期实跑：sorenna 生图端点上线 / 手写 permanent-gone 解锁单缺失 ID / 验收器误报「上期事件残留」/ 锚点比上限 0.80 卡边，坑 664-666）**
+>
+> 1149 期（DATE=2026-12-19，触发 2026-12-18 22:35:00，epoch 1797604500；22:14 arm，22:19 首轮 cron 为预触发 WAIT）：
+> Source A **2219** / B **605** → 队列 **487** → 覆盖 **valid=486/487 errors=1**（1 条永久缺失 `3387356`）
+> → 二次过滤 **39** → daily **448**（全含正文，含 gone 1）。报告 md **15,321 B** / press **7,752 B** / PDF **762,261 B**；
+> 成片 **7,734,533 B / 117.04 s / 1920×1080**，锚点 91.6293 s（ratio **0.7829**）；封面
+> **1,747,841 B**（1536×1152）/ **1,745,457 B**（1152×1536）；审核清单 **4,279 B**（十项合同全 PASS）；**00:24:58 DONE**。
+> 五平台 verified：公众号 `100002626` / 知乎 `2117411536536917373` / B站 `4289330` /
+> 抖音 `v0200fg10000dcilpm7og65qer0ek770` / 视频号 `export/UzFfBgAAxKWBSDRnPWTHkszT4DCarDQdX3ZUa9oDJk47P0a4GQ`。
+> 全链仅 **约 1 小时 50 分**（22:35 触发 → 23:43 report → 00:24:58 DONE），单段 worker、无 block、无人工介入；
+> worker CLI 已从 2.1.346 滚到 **2.1.347**（坑 652 口径：已提前改 `_scheduler`/`_arm`/`_derive` 三处并实测 `ALIAS_OK_347`）。
+>
+> ① **坑 664：只剩 1 条永久缺失 ID 时，抓取会每 ~60 秒重造一个 retry 批（同一 ID 一路 retry0→retry8），不会自己收敛；判据是「同 ID 有效同错证据 ≥6」而不是等全部 retry 跑完。**
+> 1149 23:22 全 33 批完成、`BODY COVERAGE 486/487 errors=1 permanent_gone=0 missing=1`，之后 `batch_browser_retry0..8`
+> 每批只有一个 `3387356`：`retry0/1/2/5/6/8` + 主批 `batch_browser_13` 是 `empty_deleted_private_or_unloaded`，
+> 而 `retry3/4/7` 是 `page.goto: Timeout 25000ms exceeded` / `net::ERR_TIMED_OUT` / `ERR_CONNECTION_CLOSED`
+> （**网络错误不能当证据**，坑 658 同族）。**另有干扰**：每次 resume attempt 成功抓覆盖时，`batch_browser_13.json`
+> 会被**重写**为成功的 14 条 + 该 ID 的 error 行，所以要在「此刻」的文件内容上逐条核对 `rows[0].error == reason
+> && not title && date == DATE`，挑出 7 条同错证据写 `data/<issue>-permanent-gone.json`
+> （`{date, issue, items:[{id, reason, attempts:7, attempt_files:[basenames]}]}`，`attempts == len(attempt_files)`、只写 basename）。
+> 写完下一次 gated tick 立即 `DAILY VERIFIED posts=448 covered=486/487 excluded=39` 并起下游。
+> **纪律**：不要因为「retry 文件在涨」就当进展把清单延后；也不要为了凑 6 条把网络错误塞进去（`permanent_gone()` 会逐条校验，直接 `Refusal(3)` 粘死）。
+>
+> ② **坑 665（构建期误报，最容易骗人）：`check-derived-content.py` 报「内容层疑似仍是上期事件：['Canary','Pixel']」时，先看那串词来自哪里，不要急着重写内容层。**
+> 1149 的 `build_content_1149.py` 第一版把**上一期（1148）的 content.json** 当模板读进来做派生，结果 script/voiceover/sections
+> 里仍带着 1148 的事件词（`Canary`、`Pixel`），系统校验 `RESULT: BLOCKED`。修法：派生层只搭骨架，事件词/场景文案一律由当日报告重写；
+> 同一次报错里锚点也要一并换成当日 eligible 概念（1149 换成了 `inference`，原 `stealth_model` 冷却/使用日志断言失败）。
+> **`RC=0 RESULT: OK` 之前不要进生图/TTS**。
+>
+> ③ **坑 666 增补：TTS 时长与锚点比的「卡边」是双向的——`ratio` 超 0.80 就只加长/缩短收尾段再跑 scene7，别整体重跑。**
+> 1149 第一轮 7 段原始 183.24 s、`ATEMPO 1.58` 后 `RATIO 0.8008` 被 `assert 0.70 <= ratio <= 0.80` 拦下；
+> 第二轮把 CTA 再扩一句后 `RAW_ANCHOR_RATIO 0.7828`、`ATEMPO 1.6`、`RATIO 0.7828` 一次过（`gen_tts_<issue>.py` 的
+> `TARGET=116`、`factor=clamp(total_raw/TARGET, 1.0, 1.6)` 不变）。顺序：改 content → 只重跑 scene7 的 TTS → 重算 timeline → 再 checkpoint。
+> 另：`build_content_<issue>.py` 改锚点后若报 `NameError: last_used_before` / `assert last_used_before`，是补丁把变量定义删掉了，回填定义再跑，别绕开。
+>
+> ④ **本期清理与端点**：1148 遗留的 `data/logs/crawl-resource.lock.owner.json`（released、无 holder）按惯例 `mv` 到
+> `data/archive/1148-stale-lock-owner-<ts>.json`；1148 worker 遗留的 `/tmp/proxy_dbg_1148.py`（占 127.0.0.1:18081）须先停掉，
+> 否则 1149 的 `tts_connect_proxy_<issue>.py` 绑不上端口。生图端点本期改为 **sorenna 优先**（见 ai-news-factory v3.134.0 坑 667）。
+>
 > **🔴 v16.44.0 核心改进（2026-12-18 1148 期实跑：worker 把 child.pid 认成别的 worker 空转 17 次 / 身份澄清写进 scheduler.prompt() / source block 续跑一次过，坑 661、520/654 增补；662-663 见 ai-news-factory v3.133.0）**
 >
 > 1148 期（DATE=2026-12-18，触发 2026-12-17 22:35:00，epoch 1797518100）：
@@ -2760,6 +2799,13 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.45.0 (2026-12-19) — 1149 期实跑：单缺失 ID 的永久清单时机 / 验收器「上期事件残留」误报 / 锚点比卡 0.80（坑 664-666）
+
+- **坑 664：同 ID 有效同错证据 ≥6 条就写 `data/<issue>-permanent-gone.json`**，不要等 retry 全部跑完；网络错误（Timeout/ERR_TIMED_OUT/ERR_CONNECTION_CLOSED）不算证据；resume 会重写 `batch_browser_<n>.json`，按「此刻内容」逐条核对。
+- **坑 665：`check-derived-content.py` 报上期事件词残留时，先查模板来源**——从上一期 `content.json` 派生会带入旧事件词；换当日报告 + 当日 eligible 锚点。
+- **坑 666：TTS 锚点比超 0.80 时只改收尾段并重跑 scene7**；`build_content_<issue>.py` 补丁后若 `NameError: last_used_before` 是定义被删，回填即可。
+- 1149 实测：单段 worker、22:35 触发 → 00:24:58 DONE（约 1h50m）；CLAUDE 已滚到 2.1.347。
 
 ### v16.44.0 (2026-12-18) — 1148 期实跑：worker 身份误判空转 16 轮 / 身份澄清进 scheduler.prompt() / source block 续跑一次过（坑 661、520/654 增补）
 
