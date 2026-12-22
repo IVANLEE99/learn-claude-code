@@ -1,12 +1,14 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.134.0
+version: 3.135.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.134.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.135.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.135.0 核心改进（1152 期复盘，坑 671）**：公众号/知乎图片回读必须验证「scene → 对应章节位置」，仅图片数量、HTTPS 和 naturalWidth 全绿不代表图文对应。无行内图标记时用显式 section→scene 映射插入；旧草稿原位重传前保留 hash-pinned receipt 备份，修复证据另存，位置回读通过后才 checkpoint。
 
 > **🔴 v3.134.0 核心改进（2026-12-18/19 1149 期实跑：sorenna 新端点上线并首选 / sorenna SSL 瞬断的降级姿势 / 上传 Chrome daemon 冷启 / 知乎首跑 clear 报错重跑即过，坑 667-670）**
 >
@@ -8800,6 +8802,27 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.135.0 (2026-12-22) — 1152 期实跑：公众号与知乎图文按章节映射重传 / 只验图片数会把文末堆图判成成功（坑 671）
+
+**实测背景（1152 期，日报 186 帖；原五平台 receipts 曾全部绿，但用户指出公众号、知乎配图与段落错位）**
+- 两个平台原始回读都只有图片总数与加载状态：公众号 8/8（7 场景 + 封面），知乎正文 7/7 + 封面；这些字段都不含「图片相邻章节 / 场景 ID」，不能证明图文对应。
+- 根因相同：两篇 hash-pinned Markdown 没有行内场景图标记；派生上传器先解析文字，再把 `scene1…scene7` 占位符整组 append 到文章末尾。公众号封面另 appended at last（7 张场景图 + cover），知乎也无条件 append 7 个 placeholder。数量、HTTPS、正文起止文字全通过，仍然是「图全堆末尾」假绿。
+- 修复时保持原 `appmsgid` / article ID，只在原草稿内重建正文与图片并重新保存；不新建第二份草稿。位置错则整篇图片块重插，不能只补一张。
+
+#### 坑 671：公众号/知乎图片数量通过不等于图文一一对应；正文无图片标记时禁止把全部 scene 图追加到文末
+
+**错误实现**：公众号解析 `##` + 文本块后 `BLOCKS.extend(scene1…sceneN)`；知乎 `build_html()` 遍历完全部正文后固定循环追加 `__IMG__`。替换器按列表顺序上传，因此文件顺序虽然是 `scene1…sceneN`，DOM 位置却全在收尾段之后；只断言 `real_imgs == expected_imgs`、`body_img_blocks == scenes` 会误报成功。
+
+**正确实现**：源 Markdown / `content.json` / `scenes-meta.json` 保持 hash-pinned，不临时改正文文件。上传器在内存中维护明确 `section heading → scene.num` 映射，遍历正文有序块时，在对应小节的正文之后、下一节标题之前插入该 scene placeholder；封面独立占位，不参与 scene 映射。实际一期映射需要显式核对（1152）：scene1→模型申请制、scene2→计费/席位、scene3→Agent 权限、scene4→长上下文、scene5→降智/国产模型、scene6→Benchmark、scene7→收尾建议；知乎「编辑判断与复测建议」是 scene7 对应小节，公众号对应「今天可以做什么」。遇到未知/重复标题、重复或缺失 scene、标记顺序错误，fail closed，不猜测、不回退到文末堆图。
+
+**离线生成前断言**：对解析后的有序块序列断言每个 scene 恰好出现一次、顺序等于 `content.scenes[].num`；每个图块必须位于其映射标题之后且在下一个小节之前。再检查生成 HTML/ProseMirror placeholder 顺序及每个 image path 对应 scene 文件。至少有一个负例：故意把图移到文末时测试必须失败。只跑本地纯函数/临时数据，不导入会有顶层副作用的 Playwright uploader，不连平台。
+
+**保存后位置验收**：平台读取回执要按正文 DOM 顺序采集可排序块（每块至少含 type、场景图文件身份/图片 URL hash、左右最近 heading/段落摘要），把实际顺序与预期映射逐项比较；不得只记录图片数、HTTPS 数、naturalWidth、body_start/body_end。公众号 CDN URL 可能不保留原 `sceneN.jpg` 文件名，不能从 URL 猜身份：上传过程先落 `ordered_scene_ids`，保存后按「每个标题后恰有一张图、下一标题前无额外图」校验位置；知乎则把 image hash→scene 反查表与 DOM 块顺序一起写入独立 capture。
+
+**修复旧草稿与 receipt 的边界**：只能在 receipt 中的精确 `draft_id/appmsgid` 已唯一确认后，原位重建该草稿；保存前把旧 capture 原子备份为独立 incident 文件，再写新的 repair evidence，禁止覆盖 hash-pinned capture 后仍让旧 evidence/checkpoint 冒充有效。新 capture 的 hash 与 receipt 必须一致，且位置断言通过后才能重新 checkpoint；失败时停止上传流水线并保留 partial evidence，绝不伪造 `verified`。如果 scheduler 因旧 artifact hash 不符拒绝状态读取，先用备份恢复原始 receipt，再按受支持的修复/重验流程更新 state，不能手改 state 或绕过 validator。
+
+**本期结果**：公众号原草稿 `100002666` 原位修复，7 张场景图按章节后插入，另有独立封面；保存后 DOM 块序断言通过。知乎原草稿 `2118528986578003001` 原位重建曾只回读到 2/7 正文图，后续一次重试回读为 7/7，但其 capture 被重写、scheduler 报 `duplicate or altered artifact`；因此不能把知乎列为已修复/完成，必须先恢复原 hash-pinned receipt 并单独验证块顺序后再 checkpoint。本期后续流水线因该 receipt/state 冲突停止，未继续其他平台。
 
 ### v3.134.0 (2026-12-19) — 1149 期实跑：sorenna 生图端点上线 / SSL 瞬断降级 / 上传 daemon 冷启 / 知乎 clear 首跑失败（坑 667-670）
 

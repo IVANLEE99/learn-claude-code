@@ -1,12 +1,14 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.45.0
+version: 16.46.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.45.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.46.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **1152 下游交接门禁（ai-news-factory 坑 671）**：公众号/知乎 `upload_*` 不得用图片总数、HTTPS 或自然尺寸代替图片—章节对应关系；done receipt 必须包含正文块顺序与 section→scene 映射回读。旧草稿修复须锁定原平台 ID、备份 hash-pinned capture、repair evidence 分开落盘；证据哈希不符或位置回读失败时保持 pending 并停链，不能手改 state 或宣称完成。
 
 > **🔴 v16.45.0 核心改进（2026-12-18/19 1149 期实跑：sorenna 生图端点上线 / 手写 permanent-gone 解锁单缺失 ID / 验收器误报「上期事件残留」/ 锚点比上限 0.80 卡边，坑 664-666）**
 >
@@ -2799,6 +2801,13 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.46.0 (2026-12-22) — 1152 期交接增补：图文位置验证纳入下游 done 门禁，receipt hash 冲突必须停链（ai-news-factory 坑 671）
+
+- 日报→Press/PDF→ai-news-factory 的下游交接仍以真实阶段 evidence 为准；**图片数量与 URL 正常不等于图文对应正确**。公众号/知乎下游必须显式建立 `section heading → scene.num` 映射，封面独立处理；保存后回读正文块顺序并核对每张图所处章节。
+- `upload_mp` / `upload_zhihu` 的 done receipts 必须包含逐图映射验证结果与回读证据 hash；不得只以 `real_imgs == expected_imgs`、HTTPS 数或 `body_img_blocks == scenes` 通过。
+- 修复已保存平台草稿时沿用 receipt 中的精确 ID 原位更新，不创建重复草稿；旧 receipt 先备份，repair capture 独立落盘。若 pinned artifact hash 不一致、位置回读未通过或 checkpoint validator 拒绝，保持该平台 pending / sticky block 并停止后续链；不得直接手改 state、覆盖旧 capture 后宣称成功。
+- 1152 实况：Daily 186 帖（正文覆盖 226/226）、报告/press/PDF、content/audit/covers/video/articles/publish 已验证；公众号配图原位修复并通过章节顺序回读；知乎回读一轮只见 2/7 正文图，receipt hash 冲突后停止，不得把知乎或全链报 DONE。具体映射、离线测试和恢复纪律见 ai-news-factory v3.135.0 坑 671。
 
 ### v16.45.0 (2026-12-19) — 1149 期实跑：单缺失 ID 的永久清单时机 / 验收器「上期事件残留」误报 / 锚点比卡 0.80（坑 664-666）
 
