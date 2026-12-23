@@ -1,12 +1,51 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.135.0
+version: 3.136.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.135.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.136.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.136.0 核心改进（1153 期实跑：分段 concat 时间戳错位 / 知乎日期头被章节排序丢弃 / B站封面弹窗残留文本假失败 / 审核 sections 层后置需对账，坑 672-677）**
+>
+> 1153 期（DATE=2026-12-23，触发 2026-12-22 23:35）：daily **542 帖** → 6 场景成片 **7,514,315 B / 119.08 s / 1920×1080**，
+> 锚点 **89.5547 s（ratio 0.7521）**；封面 **1,773,850 B**（1536×1152）/ **1,809,594 B**（1152×1536）；
+> 审核清单 **1,817 B**（十项合同全 PASS）；祝福「十二月的夜色渐深，愿你忙里有暖、心中有光，把今天的小进展收好，再一起看看 AI 圈的新变化。」。
+> 五平台 verified：公众号 `100002696` / 知乎 `2119002383137116979` / B站 `4313355` /
+> 抖音 `v0Rkq6wDZQbPpFGYKDCyIOUA0DMrPWySeidWnRnCOiWyq0O1qec8aS8aows5jxk9YMchMa7WDBlOnnbNGswpINpwmpkuKiWyTAI9X8L2qwITFJsDHRTewmNyJGO8RGiYCKUrIDUgUtHZdI5irdu8dMJK` /
+> 视频号 `export/UzFfBgAAxNuAXBcWRHzNkszT4DCa5jHAmx4sE6VdqxuZysK4yQ`。
+> 上传时间线：公众号 09:17 → 知乎 10:53 → B站 12:25 → 抖音 12:53 → 视频号 12:59 → **DONE 13:14:02**（中途视频号 login_required 恢复一次）。
+>
+> ① **坑 672：生图端点顺序是「当期用户指令」，不是永久常量；1153 用户指定 rainflow（25 张额度）优先 → 额度真实耗尽才 prism，且禁第三端点。**
+> 1153 的 `gen_scenes`/`gen_covers` 只允许 `chatgpt.rainflow.foo` 与 `ai.prism.uno` 两个 host，按 hostname 排序不按 `_000/_003` 后缀；
+> 只有 rainflow 真实 quota exhausted 才降级 prism，502/SSL/网络失败不算额度耗尽。`sorenna` 在 1149–1152 曾首选，1153 未授权使用。
+> **铁律**：端点优先级以当期 prompt 为准；脚本只允许枚举到的授权端点，不擅自带回旧首选或第三兜底端点。
+>
+> ② **坑 673：ffmpeg 分段 concat 不能用 `-c copy` 后直接当最终成片——会分配错误的时间戳，导致字幕与画面跨场景错位。**
+> 1153 首版成片 2s 帧显示后续场景字幕、35s 帧却显示开场祝福，逐点抽帧才确认是 stream-copy concat 的时间戳问题，不是预览顺序。
+> 修法：分段成片用 concat **重新编码（re-encode）**生成最终 MP4，再按 2s/35s/91s/110s 等时间点逐张抽帧核对字幕归属；不能只看总时长和帧数。
+>
+> ③ **坑 674（坑 663/560 增补，知乎日期头）：`article_md()` 内存副本插入的「今日羊报 AI · DATE · 第 ISSUE 期」日期头，必须被章节排序/prelude 逻辑保留，否则 HTML 与 expected-body 都丢日期头，回读与 receipt 永远对不上。**
+> 1153 把日期行插在第一个 `###` 之前，但 section-grouping 丢弃 heading 前 prelude blocks，保存后的正文与 `zhihu-capture.json` 缺少日期头。
+> 修法：把 prelude 作为独立 leading block 保留，只对 scene sections 排序，然后重放**同一个 article_id 编辑器**（清空 + 重注入）重新回读。
+> 重放后 capture 会更新，旧 `upload_zhihu.json` 的 artifact sha256 失配（scheduler 报 `duplicate or altered artifact`）；必须重新生成/更新 receipt，使 checkpoint 时 hash 一致，不能手改 state。
+>
+> ④ **坑 675：B站上传后 `input[placeholder*="标题"]` 300s 超时 ≠ 上传失败；换入口后隐藏的「封面制作」残留文本又会让 `assert '封面制作' not in body.innerText` 误报 `cover dialog not closed`。**
+> 1153 B站首个入口在 `video set` 后 5 分钟等不到表单（草稿箱未新增）；改走 alternate entry `member.bilibili.com/platform/upload/video/frame` 后视频已带入、无 CDN 错误，但表单仍需新入口/重试才就绪。
+> 表单就绪且标题填入后，旧封面对话框的隐藏节点仍留在 `innerText`，触发假断言。**正确处置**：不重传视频，在已打开的上传标签页续跑 `bili_upload_resume.py`（按标题匹配认领 live frame），补标签/声明/简介 → 点 `span.submit-draft` → 从草稿箱 diff 出新 draftId；封面已上传可直接回读，别再开一次封面对话框。
+>
+> ⑤ **坑 676：`check-derived-content.py` 只 `--allow-orphans voiceover` 时，后生成的 `wechat-sections-<MMDD>.json` 会把锚点英文名报成 `[sections]` 孤立专名；finish 时 audit validator 重跑 checker 就会失败。**
+> 1153 的 audit checkpoint 在 01:03 完成，sections 文件 01:33 才生成，锚点 `Function Calling` 在 sections 层没有报告原文 → finish 重跑报 orphan 警告。
+> 修法（沿用文档化豁免）：`--allow-orphans voiceover sections` 重跑 checker 得 `RESULT: OK`，保存 `audit-reconciliation-<issue>.json` 记录 sections 后置与豁免原因，并同步更新 audit evidence 的 `validator_argv` 与 `reconciled_at`；**不要伪造 OK、跳过 validator 或删除 sections 层**。
+>
+> ⑥ **坑 677（坑 669 增补）：上传 daemon 会随会话退出/teardown 被停；恢复上传前必须重新确认 CDP 9222 `/json/version` 返回 200。**
+> 1153 恢复时 `login_probe` 报 `ECONNREFUSED 127.0.0.1:9222`；重新运行 `templates/browser_daemon.py`（复用同一 `mcp-chrome-10b76e5` profile，不清理登录数据），等 `/json/version` 200 后先跑只读 `login_probe`，
+> 确认视频号 `/platform/post/create` 穿透 shadow DOM `editable>0`（本期实测 shadow_nodes=4109、editable=25、child_editable=24）再恢复上传；`/platform` 外层 editable=0 不能单独判未登录。
+>
+> **1153 其他实测**：抖音 live tab 的竖封面槽默认仍是 1400×788 视频帧，需在同一标签页续跑补传 `vertical-3-4.png`（读回 1140×1522）后保存；抖音草稿 ID 是 ingest video_id（一次性恢复槽位），必须披露。
+> 视频号 4:3 卡片回读 720×540、竖封面 540×720、AI 标注重开回落「选择视频标注」，均写入 `nonpersistent_fields`。
 
 > **🔴 v3.135.0 核心改进（1152 期复盘，坑 671）**：公众号/知乎图片回读必须验证「scene → 对应章节位置」，仅图片数量、HTTPS 和 naturalWidth 全绿不代表图文对应。无行内图标记时用显式 section→scene 映射插入；旧草稿原位重传前保留 hash-pinned receipt 备份，修复证据另存，位置回读通过后才 checkpoint。
 
@@ -385,8 +424,8 @@ version: 3.135.0
 > 1134 的 `gen_scenes_1134.py` / `gen_covers_1134.py` 仍写 `('', '_000', '_001', '_002')`，
 > 用户明确 `GEN_IMG_API_URL_003` 是 rainflow；本期 rainflow 恰在无后缀才没出事。
 > 正确做法：遍历 `env` 里所有 `re.fullmatch(r'GEN_IMG_API_URL(_\d+)?', k)`，按 hostname 分类，
-> **端点顺序（2026-12-19 起，坑 667）：sorenna → rainflow → prism → elysiver**；判身份只看 hostname（`sorenna.xyz` / `rainflow` / `prism`），
-> 不要按 `_000/_003` 后缀判身份，也不要只枚举固定四个（用户会改编号；1149 起 `_003` 就是 sorenna）。
+> **端点顺序按当期用户指令（坑 667/672）：1149–1152 曾 sorenna → rainflow → prism → elysiver；1153 用户指定 rainflow（25 张）优先 → quota exhausted 才 prism，禁第三端点**；判身份只看 hostname（`sorenna.xyz` / `rainflow` / `prism`），
+> 不要按 `_000/_003` 后缀判身份，也不要只枚举固定四个（用户会改编号；1149 起 `_003` 就是 sorenna，1153 起 `_003` 又是 rainflow）。
 >
 > ④ **坑 626：GEN_IMG 探针只打 set/empty/keylen，禁止打印密钥前缀。**
 > 1133/1134 的 `_probe_genimg_*.py` `mask()` 会打印 `v[:6]+'...'`；prompt 明确「日志只打
@@ -8802,6 +8841,23 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.136.0 (2026-12-23) — 1153 期实跑：视频 concat 重编码 / 知乎日期头保留 / B站封面弹窗假断言 / 审核 sections 后置对账（坑 672-677）
+
+**实测数据（DATE=2026-12-23，触发 2026-12-22 23:35:00，epoch 1797953700）**
+- daily **542 帖**（队列 586，覆盖 585/586，1 条永久缺失 `3405913`，二次过滤 43）；报告 md 7,835 B / press 3,141 B / PDF 508,552 B（3 页 3204 字）
+- 6 场景成片 **7,514,315 B / 119.08 s / 1920×1080**，锚点 89.5547 s（ratio **0.7521**）；封面 1,773,850 B / 1,809,594 B；审核清单 1,817 B（十项 PASS）；**13:14:02 DONE**
+- 五平台 verified：公众号 `100002696` / 知乎 `2119002383137116979` / B站 `4313355` / 抖音 `v0Rkq6wDZQbPpFGYKDCyIOUA0DMrPWySeidWnRnCOiWyq0O1qec8aS8aows5jxk9YMchMa7WDBlOnnbNGswpINpwmpkuKiWyTAI9X8L2qwITFJsDHRTewmNyJGO8RGiYCKUrIDUgUtHZdI5irdu8dMJK` / 视频号 `export/UzFfBgAAxNuAXBcWRHzNkszT4DCa5jHAmx4sE6VdqxuZysK4yQ`
+- 时间线：23:35 触发 → 00:17 覆盖 585/586 → 00:37 写永久缺失清单并 daily 542 → 00:46 report → 00:47 press → 00:48 PDF → 01:01 content → 01:03 audit → 01:09 covers → 01:32 video → 01:37 articles → 01:38 publish → 01:49 视频号 login_required → 07:14 解封后被重新判 login → 08:41 用户扫码后再次恢复 → 09:17 公众号 → 10:53 知乎 → 12:25 B站 → 12:53 抖音 → 12:59 视频号 → 13:14:02 DONE
+
+**新坑/增补（v3.136.0）**
+- **坑 672：生图端点顺序按当期用户指令（1153 为 rainflow 25 张优先 → quota exhausted 才 prism，禁第三端点）；脚本只允许授权 host，按 hostname 判身份，网络失败/502 不能触发降级。**
+- **坑 673：ffmpeg 分段 concat `-c copy` 会错配时间戳 → 字幕跨场景错位；必须重新编码 concat 并逐点抽帧核对（2s/35s/91s/110s）。**
+- **坑 674：知乎 `article_md()` 内存日期头必须保留在章节排序前的 prelude 块；丢日期头导致 capture/expected-body 失配；修复用同一 article_id 编辑器重放，capture 更新后必须重新生成 receipt 对齐 sha256（`duplicate or altered artifact`）。**
+- **坑 675：B站 `video set` 后 `input[placeholder*="标题"]` 300s 超时不代表上传失败；隐藏「封面制作」残留文本导致 `cover dialog not closed` 假断言；在已开标签页续跑 `bili_upload_resume.py`，补标签/声明/简介 → `span.submit-draft` → 草稿箱 diff draftId，不重传视频。**
+- **坑 676：sections 层晚于 audit checkpoint 生成时，`check-derived-content.py` 需 `--allow-orphans voiceover sections`，保存 `audit-reconciliation-<issue>.json` 并更新 audit evidence 的 `validator_argv`/`reconciled_at`；不得伪造 OK 或跳过 validator。**
+- **坑 677（669 增补）：上传 daemon 会随会话退出被停；恢复前先确认 CDP 9222 `/json/version` 200，否则重新起 `browser_daemon.py`（复用 profile），再只读 login_probe（视频号 `/platform/post/create` shadow DOM editable>0）才恢复。**
+- 1153 其他：抖音 live tab 竖封面槽默认 1400×788 视频帧 → 同标签续传 `vertical-3-4.png`（读回 1140×1522）；视频号 4:3 卡 720×540、竖封面 540×720、AI 标注回落「选择视频标注」写入 nonpersistent_fields。
 
 ### v3.135.0 (2026-12-22) — 1152 期实跑：公众号与知乎图文按章节映射重传 / 只验图片数会把文末堆图判成成功（坑 671）
 

@@ -1,12 +1,30 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.46.0
+version: 16.47.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.46.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.47.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.47.0 核心改进（2026-12-23 1153 期实跑：视频号 sticky login_required 两轮恢复 / 审核 sections 后置对账 / 五平台只存草稿全 verified，坑 672-677 见 ai-news-factory）**
+>
+> 1153 期（DATE=2026-12-23，触发 2026-12-22 23:35:00，epoch 1797953700）：
+> Source A **2219** / B **618** → 队列 **586** → 覆盖 **valid=585/586 errors=1**（永久缺失 `3405913`，11 条同错证据手写清单）→ 二次过滤 **43** → daily **542**（全含正文）。
+> 报告 md **7,835 B** / press **3,141 B** / PDF **508,552 B**；成片 **7,514,315 B / 119.08 s / 1920×1080**，锚点 89.5547 s（ratio **0.7521**）；
+> 封面 1,773,850 B / 1,809,594 B；审核清单 1,817 B；**13:14:02 DONE**。五平台 verified：公众号 `100002696` / 知乎 `2119002383137116979` /
+> B站 `4313355` / 抖音 `v0Rkq6wDZQbPpFGYKDCyIOUA0DMrPWySeidWnRnCOiWyq0O1qec8aS8aows5jxk9YMchMa7WDBlOnnbNGswpINpwmpkuKiWyTAI9X8L2qwITFJsDHRTewmNyJGO8RGiYCKUrIDUgUtHZdI5irdu8dMJK` / 视频号 `export/UzFfBgAAxNuAXBcWRHzNkszT4DCa5jHAmx4sE6VdqxuZysK4yQ`。
+>
+> ① **视频号 `login_required` 恢复流程（1153 实战）**：01:49 `/platform` 与 `/platform/post/create` 双入口跳 login.html（shadow 454 节点 editable=0）落粘性 block；恢复时**先重启专用上传浏览器** `templates/browser_daemon.py`（复用 `mcp-chrome-10b76e5` profile，不清理登录数据），等 CDP 9222 `/json/version` 200；
+> 用户确认扫码后须做**权威只读**：`/platform/post/create` 穿 shadow DOM `editable>0`（本期 shadow_nodes=4109 / editable=25 / child_editable=24，`/platform` 外层 editable=0 不算登录证据）；
+> 持 `<issue>-state.lock` 将 `data/logs/<issue>-BLOCKED.json` 原子改名 `.cleared-<ts>.json`、state `blocked=None`/`status=interrupted`，再 `tick` 由同一调度器只补缺失 upload stage（`START downstream`，不重传已 verified 平台）。
+> **07:14 解封后 worker 又探到 login.html 再次落 block 是正确行为——登录态未稳定前不要反复清 block。**
+>
+> ② **审核 sections 层与 finish 对账（坑 676）**：audit checkpoint 时 `wechat-sections-<MMDD>.json` 尚未生成（01:03 vs 01:33），finish 重跑 `check-derived-content.py` 会把锚点英文名报 `[sections]` orphan。
+> 按文档豁免 `--allow-orphans voiceover sections` 重跑 `RESULT: OK`，写 `evidence/audit-reconciliation-<issue>.json` 并在 audit evidence 同步 `validator_argv`/`reconciled_at`，不得手改 state 或跳过校验。
+>
+> ③ **1153 其他教训**：生图端点顺序以当期用户指令为准（rainflow 25 张优先 → quota exhausted 才 prism；坑 672）；视频 concat 需重编码防字幕错位（坑 673）；知乎日期头保留（坑 674）；B站封面弹窗假断言与同标签续跑（坑 675）；上传 daemon 随会话退出需重起（坑 677）。详见 ai-news-factory v3.136.0。
 
 > **1152 下游交接门禁（ai-news-factory 坑 671）**：公众号/知乎 `upload_*` 不得用图片总数、HTTPS 或自然尺寸代替图片—章节对应关系；done receipt 必须包含正文块顺序与 section→scene 映射回读。旧草稿修复须锁定原平台 ID、备份 hash-pinned capture、repair evidence 分开落盘；证据哈希不符或位置回读失败时保持 pending 并停链，不能手改 state 或宣称完成。
 
@@ -2801,6 +2819,13 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.47.0 (2026-12-23) — 1153 期实跑：视频号 login_required 两轮恢复 / 审核 sections 后置对账 / 五平台草稿全 verified（坑 672-677 见 ai-news-factory v3.136.0）
+
+- 1153 实测：Source A 2219 / B 618 → 队列 586 → 覆盖 585/586（1 条永久缺失 `3405913`，11 条同错证据清单）→ 二次过滤 43 → daily 542；报告 md 7,835 B / press 3,141 B / PDF 508,552 B；成片 7,514,315 B / 119.08 s / 1920×1080（锚点 0.7521）；审核清单 1,817 B；DONE 2026-12-23 13:14:02。五平台 verified：公众号 `100002696` / 知乎 `2119002383137116979` / B站 `4313355` / 抖音 ingest id `v0Rkq6wD...` / 视频号 `export/UzFfBgAAxNuAXBcWRHzNkszT4DCa5jHAmx4sE6VdqxuZysK4yQ`。
+- **sticky `login_required` 恢复纪律**：重启 `templates/browser_daemon.py`（复用上传 profile，不清理登录数据）→ 等 `/json/version` 200 → 用户确认扫码后权威只读验收 `/platform/post/create` shadow DOM `editable>0`（本期 25/子 frame 24；`/platform` 外层 0 不算）→ 持 `state.lock` 把 `BLOCKED.json` 改名 `.cleared-<ts>.json`、state blocked=None/status=interrupted → tick 由同一调度器只补缺失 upload。解封后再次探到 login.html 落 block 是正确行为，别重复清。
+- **finish 对账**：audit 后才生成的 `wechat-sections-<MMDD>.json` 会让 finish 重跑 checker 报 `[sections]` orphan；用 `--allow-orphans voiceover sections` 重跑得 OK，写 `audit-reconciliation-<issue>.json` 并更新 audit evidence，不伪造/不跳过。
+- 其他坑（672-677）见 ai-news-factory v3.136.0（生图端点当期指令、视频 concat 重编码、知乎日期头、B站封面弹窗假断言、sections 对账、upload daemon 重起）。
 
 ### v16.46.0 (2026-12-22) — 1152 期交接增补：图文位置验证纳入下游 done 门禁，receipt hash 冲突必须停链（ai-news-factory 坑 671）
 
