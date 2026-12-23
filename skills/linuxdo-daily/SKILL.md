@@ -1,12 +1,34 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.47.0
+version: 16.48.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.47.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.48.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.48.0 核心改进（2026-12-22/23 W50 周报实跑：五平台草稿闭环 / 旧编辑器越期串稿 / 图片与软字段回读验收，坑 678-683 见 ai-news-factory v3.137.0）**
+>
+> W50 周报（2026-12-14~2026-12-20）：7 份日报 392 / 557 / 522 / 527 / 532 / 448 / 323 = **3301** → 周内去重 **3291** →
+> 过滤 27 → 有效 **3264**；报告 md 19,353 B / press 7,874 B / PDF 794,493 B（6 页）；视频 7,763,843 B / 115.8388 s /
+> 1920×1080 / 25 fps，12 场景 49 字幕，锚点第 10 幕 85.2887 s（ratio 0.7363）；五平台草稿完成并噪声字段透明披露。
+>
+> ① **周报/日报共用 profile 的跨期风险（坑 678）**：抓取/上传脚本若用 `editor_page()` 只找“第一个 action=edit”或
+> 已有 post/create 标签，会串到上一期/另一任务编辑器。新期派生必须增加“新 target 身份证明”：保存点击前记录
+> 已有 targetIds，要求恰好一个新增 target，URL 同时满足本期新路由条件且不含旧 `appmsgid`/旧 draftId；否则 fail-closed，
+> 不填写、不点击、不关闭别人的标签。旧 `appmsgid=100002666` 是明确禁止目标。
+>
+> ② **W50 五平台实跑结果（2026-12-23）**：公众号 `100002710` 新草稿重开验证（720 字正文、5 张 mmbiz HTTPS 图、
+> 持久封面、作者/摘要、合集「羊报AI周刊」）；B站 `4314140` 刷新草稿列表后计数 7→8 且标题唯一匹配；视频号
+> `export/UzFfBgAAxKeBTG9iIx3NkszT4DCas_t48xkuo2oH3maRNM2a9A` 经 get_draft_list 精确 desc 匹配；抖音为服务端
+> 待恢复槽位（双次暂存+独立横幅，无持久列表 ID）；知乎 `2118788985975726782` 草稿正文 746 字、视频可播放、图片、
+> 3 话题、专栏持久，但封面与创作声明为软字段，重开回退，必须在 `nonpersistent_fields` 披露。详见 ai-news-factory v3.137.0 坑 678-683。
+>
+> ③ **周报验收口径固化**：周报不再只核“帖数/报告/视频”；五平台每个状态必须有 `draft_id`（或明确原因无 ID）、回读证据路径、
+> 非持久字段清单；公众号/B站/视频号必须有重开或列表刷新持久证据，知乎封面/声明/抖音软字段不得假 PASS，旧稿不删不改。
+> 周报 PDF 必须落盘并回读后再启动视频（本次 794,493 B / 6 页），未提前开视频；上传阶段只用一个专用 profile/CDP，
+> 不并发独立 Chrome。
 
 > **🔴 v16.47.0 核心改进（2026-12-23 1153 期实跑：视频号 sticky login_required 两轮恢复 / 审核 sections 后置对账 / 五平台只存草稿全 verified，坑 672-677 见 ai-news-factory）**
 >
