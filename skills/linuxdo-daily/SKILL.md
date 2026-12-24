@@ -1,12 +1,27 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.48.0
+version: 16.49.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.48.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.49.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.49.0 核心改进（2026-12-24 1154 期实跑：公众号 login_required 粘性 block 恢复 / 永久缺失清单 7 条同错证据 / 五平台只存草稿全 verified，坑 684-686 见 ai-news-factory v3.138.0）**
+>
+> 1154 期（DATE=2026-12-24，触发 2026-12-23 23:35:00，epoch 1798040100）：
+> Source A **2220** / B **616** → 队列 **533** → 覆盖 **valid=532/533 errors=1**（永久缺失 `3417763`，7 条同错证据：`batch_browser_25` + `retry0..5`，手写清单后下一 tick 即 `START downstream`）→ 二次过滤 **33** → daily **499**（全含正文）。
+> 报告 md **9,002 B** / press **4,573 B** / PDF **539,220 B**；成片 **7,376,865 B / 119.24 s / 1920×1080**，锚点 89.7707 s（ratio **0.7529**）；
+> 封面 1,706,804 B / 1,846,199 B；审核清单 2,888 B（十项 PASS）；**09:10:52 DONE**。五平台 verified：公众号 `100002717` / 知乎 `2119351642504029218` /
+> B站 `4318274` / 抖音 `v0200fg10000dcm6vafog65iv7cqrdfg` / 视频号 `export/UzFfBgAAxKyBDHdYH2jMkszT4DCa7N8oQG-ODs7csapG1K_AkA`。
+>
+> ① **公众号 `login_required` 恢复（1154 实战，坑 641 + 坑 654）**：01:41 两次独立探测 `mp.weixin.qq.com` 落地登录页（无 token、无账号名、无 `#js_editor`）+ `/cgi-bin/appmsg` 回「登录超时，请重新登录」→ 落粘性 `login_required`，12/17 stage done、5 个 upload pending。
+> 用户确认扫码后：先做只读验收——打开 `/cgi-bin/home`，四条同时成立才算通过：① URL 含 `token=`；② 不是 `/cgi-bin/loginpage`；③ 无 `.login__type__container__scan` / `.login_box` / `iframe[src*=login]`；④ 左菜单「首页」「发表记录」至少两项可见；并核对正文含账号名（本期 token=2055351113、Youngs羊示、原创 224）。
+> 落 `evidence/wechat-accept-<issue>.json` → 写 `data/_unblock_<issue>.py` 经 `Controller.mutate`（持 `state.lock`）置 `blocked=None`、`status='interrupted'`、写 `unblocked_from/unblocked_at/unblocked_by` → 把 `data/logs/<issue>-BLOCKED.json` 改名 `.cleared-<ts>-<hex>.json`（坑 654：`mutate` 不删 marker）→ 下一个 tick 由 L2 自动续跑同 session（先重验公众号 token + 视频号 shadow `editable=25` 再上传）。**别自己起第二个 worker**。
+> ② **unblock 脚本别依赖 `_scheduler` 模块常量（1154 踩坑）**：`_scheduler_<issue>.py` 只 `import _resume_lock_<issue> as contract`，没有模块级 `LOGS` / `stamp` / `uuid` 之类别名（`s.LOGS` 会 AttributeError）；脚本里改用 `c.logs` / `c.now()` / 标准库 `datetime`+`uuid`，或者清完 block 后用独立小命令改名 marker；改名前后核对 `state.blocked == BLOCKED.json` 三字段一致。
+> ③ **永久缺失清单时机（坑 554/555 复现）**：crawl 会因单个 `3417763` 连续 7 次 `empty_deleted_private_or_unloaded` 而 `rc=1 incomplete bodies` 退出（`valid=532/533 errors=1 missing=1`）；`attempts == len(attempt_files)`、全部 basename、每条同错且无 title（`batch_browser_25` + `retry0..5`），写完下一个 tick 即 `START downstream`，daily=499 不再重抓。
+> ④ **审核 sections 层与 audit 同序**：1154 先写 `wechat-sections-1224.json`（01:02）再 checkpoint audit（01:09），`validator_argv` 直接带 `--allow-orphans voiceover sections`，不需要事后 reconcile 文件；finish 重跑一次通过。
 
 > **🔴 v16.48.0 核心改进（2026-12-22/23 W50 周报实跑：五平台草稿闭环 / 旧编辑器越期串稿 / 图片与软字段回读验收，坑 678-683 见 ai-news-factory v3.137.0）**
 >
@@ -2841,6 +2856,15 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.49.0 (2026-12-24) — 1154 期实跑：公众号 login_required 粘性 block 恢复 / 永久缺失清单 7 条同错证据 / 五平台只存草稿全 verified（坑 684-686 见 ai-news-factory v3.138.0）
+
+- 1154 实测：Source A 2220 / B 616 → 队列 533 → 覆盖 532/533（1 条永久缺失 `3417763`，7 条同错证据清单：`batch_browser_25` + `retry0..5`）→ 二次过滤 33 → daily 499；报告 md 9,002 B / press 4,573 B / PDF 539,220 B；成片 7,376,865 B / 119.24 s / 1920×1080（锚点 0.7529）；审核清单 2,888 B；DONE 2026-12-24 09:10:52。五平台 verified：公众号 `100002717` / 知乎 `2119351642504029218` / B站 `4318274` / 抖音 ingest id `v0200fg10000dcm6vafog65iv7cqrdfg` / 视频号 `export/UzFfBgAAxKyBDHdYH2jMkszT4DCa7N8oQG-ODs7csapG1K_AkA`。
+- **公众号 sticky `login_required` 恢复纪律（坑 641/654 实战）**：① 独立探测两次 + `/cgi-bin/appmsg` 登录超时 → 落 block 保留扫码页；② 用户扫码后只读验收 `/cgi-bin/home` 四条件：URL 含 `token=`、非 `/cgi-bin/loginpage`、无 `.login__type__container__scan`/`.login_box`/`iframe[src*=login]`、左菜单「首页/发表记录」≥2 项，并核对正文含账号名（本期 token=2055351113、Youngs羊示）；③ 写 `data/_unblock_<issue>.py` 经 `Controller.mutate` 置 `blocked=None/status='interrupted'` + `unblocked_from/at/by`；④ 把 `BLOCKED.json` 改名 `.cleared-<ts>-<hex>.json`；⑤ 下一 tick L2 自动续跑同 session（重验公众号 token + 视频号 shadow editable>0），只补 5 个 upload stage。
+- **unblock 脚本陷阱**：`_scheduler_<issue>` 模块无 `LOGS/stamp/uuid` 别名（只 import `_resume_lock_<issue> as contract`），用 `c.logs`/`c.now()`/`datetime`+`uuid`，否则清完 block 后在改名 marker 一步抛 AttributeError。
+- **crawl 单缺失 ID 仍要手写清单**：`3417763` 7 次同错（主批次 + `retry0..5`），写 `data/1154-permanent-gone.json` 后下一 tick `START downstream`，daily 499。
+- **audit 与 sections 同序**：`wechat-sections-1224.json` 先生成，audit `validator_argv` 直接 `--allow-orphans voiceover sections`，无需事后 reconcile。
+- **1154 其他**：抖音竖封面「编辑封面」浮层（坑 684）、公众号 prelude 丢祝福原位修复（坑 685）、知乎话题 chip 被自动话题占满（坑 686）详见 ai-news-factory v3.138.0；视频号 4:3 卡 720×540 / 竖封面 540×720 / AI 标注回落；公众号摘要 81 字。
 
 ### v16.47.0 (2026-12-23) — 1153 期实跑：视频号 login_required 两轮恢复 / 审核 sections 后置对账 / 五平台草稿全 verified（坑 672-677 见 ai-news-factory v3.136.0）
 

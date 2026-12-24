@@ -1,12 +1,37 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.137.0
+version: 3.138.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.137.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.138.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.138.0 核心改进（2026-12-24 1154 期实跑：公众号 prelude 丢祝福 / 抖音竖封面浮层 / 知乎话题 chip 被自动话题占满，坑 684-686）**
+>
+> 1154 期（DATE=2026-12-24，触发 2026-12-23 23:35，epoch 1798040100）：daily **499 帖**（队列 533，覆盖 532/533，永久缺失 `3417763`，二次过滤 33）
+> → 6 场景成片 **7,376,865 B / 119.24 s / 1920×1080**，锚点 89.7707 s（ratio **0.7529**）；
+> 封面 1,706,804 B / 1,846,199 B；审核清单 2,888 B；平安夜祝福「平安夜，愿你和在乎的人都平安顺遂、灯火可亲，把这一年的收获收好，我们一起看看今天 AI 圈的新消息。」。
+> 五平台 verified：公众号 `100002717` / 知乎 `2119351642504029218` / B站 `4318274` /
+> 抖音 `v0200fg10000dcm6vafog65iv7cqrdfg` / 视频号 `export/UzFfBgAAxKyBDHdYH2jMkszT4DCa7N8oQG-ODs7csapG1K_AkA`。
+> 时间线：23:35 触发 → 00:25 crawl rc=1（`3417763`）→ 00:32 手写永久缺失清单 → 00:42 PDF → 01:09 audit → 01:17 covers → 01:23 video
+> → 01:25 publish → 01:41 公众号 `login_required` → 07:34 只读验收 / 07:36 解封 → 08:07 首存公众号 → 08:31–08:35 公众号 prelude 原位修复
+> → 08:37 公众号 → 08:52 知乎 → 08:55 B站 → 09:06 抖音 → 09:10 视频号 → **09:10:52 DONE**。
+>
+> ① **坑 684：抖音竖封面的「编辑封面」浮层在竖槽位内部，hover 绑在内层 `.cover-Jg3T4p`，可点文本是 `.title-wA45Xd`（在 `.coverControl-CjlzqC[1]` 里）；点外层父绘制层（最近可见「编辑封面」文本）弹窗永远不开，上传后双封面都读 1536×1151（竖封面缺失）。**
+> 1154 `douyin_e2e` 首轮 `covers=[{1536×1151},{1536×1151}]` `v_ok=False` rc=1，日志 `v leaf: None`。**修法**：hover 槽位 1.5s → 在槽位内取 `.title-wA45Xd`（或 `.cover-Jg3T4p`）的 rect 中心 `mouse.click` → 轮询等 `.modal-ExKlcK` 出现且文本含「竖封面」→ 弹窗内 `input[type=file]` `set_input_files(vertical-3-4.png)` → 等 5s → 弹窗内可见「完成」→ 回读 `covers[1]` 高>宽（1154 实测 860×1148）。
+> 若该上传页从未保存（无恢复横幅），关掉重跑一次新的 e2e 上传以从保存请求体抓 ingest video_id（坑 512），不要在半截页上硬存。
+>
+> ② **坑 685：公众号派生 uploader 的段落分组必须保留第一个 `##` 之前的 prelude（祝福 + 导语）；只写 `sorted(_GROUPS)` 会把 `##` 前面的所有段落静默丢掉。**
+> 1154 首次保存 `appmsgid 100002717` 后 `real_imgs=7 / placeholders=0 / reloaded=true` 全绿，但回读 `body_start` 是「今日羊报 AI · 2026-12-24」直接接第一个小标题——平安夜祝福与导语段缺失（与「祝福四处落位：公众号正文开头恰 1 次」门禁矛盾）；上一期派生脚本是同一个漏，只是当时没逐字检查 `body_start`。
+> **修法**：解析时把 h2 之前的块收进 `_PREFIX`，`_ORDERED_GROUPS = ([_PREFIX] if _PREFIX else []) + sorted(_GROUPS, ...)`；保存后硬断言 `body_start` 含 `blessing_line`（或 expected-body 开头 N 字含祝福句）再拼 `wechat-scene-order` / receipt。
+> **原位修复**：先备份旧 `wechat-capture.json` / `wechat-readback.json` / `wechat-expected-body.txt` 为 `*-before-intro-repair-*.json`，在原 `appmsgid` 用 `repair-existing` 重贴正文，落 `wechat-image-order-repair.json`（`body_blocks_before` 21 块 / `body_blocks_after` 23 块、`positional_mapping_verified:true`、`saved_in_place:true`、`post_save_real_imgs:7`、`post_save_placeholders:0`），再重生成 scene-order 与 receipt 对齐 hash；**不新建第二份草稿、不覆盖备份**。
+>
+> ③ **坑 686：知乎话题 chip 的 3 个上限会被平台按正文自动带入的话题先占满，publish 配置的话题加不进去；不要伪报 PASS。**
+> 1154 配置的 `开源许可` 未落成 chip，保存后 `chips=['开源许可证','人工智能','大语言模型']`（第 3 个后「添加话题」按钮消失，坑 557）。**处理**：上传前先读平台按正文自动解析出的 chips；要配置话题就先移除多余再添加；仍被占满时 capture 如实写实际 `chips`，并在 `nonpersistent_fields` 披露「配置话题未落成 chip，当前 chips=…，发布前需调整」；不要为了凑 chip 反复删改正文，也不要因偏离配置而重传草稿。
+>
+> ④ **1154 其他实测**：审计在 sections 层生成之后才 checkpoint（`wechat-sections-1224.json` 01:02 → audit 01:09），`validator_argv` 直接带 `--allow-orphans voiceover sections`，不需要事后对账；抖音 `declaration` 为「作者声明：内容为个人观点或见解」，双封面 1536×1151 / 860×1148；视频号 4:3 分享卡新版弹窗回读 720×540、竖封面 540×720、AI 标注回落「选择视频标注」写入 nonpersistent_fields；公众号摘要 `digest_len=81`（≤120）。
 
 > **🔴 v3.137.0 核心改进（2026-12-22/23 W50 周报实跑：旧编辑器串稿 / 图片 base64 假成功 / 公众号/知乎软字段回读差异 / 双平台草稿持久验证，坑 678-683）**
 >
@@ -8888,6 +8913,20 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.138.0 (2026-12-24) — 1154 期实跑：抖音竖封面浮层 / 公众号 prelude 丢祝福 / 知乎话题 chip 被自动话题占满（坑 684-686）
+
+**实测数据（DATE=2026-12-24，触发 2026-12-23 23:35:00，epoch 1798040100）**
+- daily **499 帖**（队列 533，覆盖 532/533，1 条永久缺失 `3417763`，二次过滤 33）；报告 md 9,002 B / press 4,573 B / PDF 539,220 B
+- 6 场景成片 **7,376,865 B / 119.24 s / 1920×1080**，锚点 89.7707 s（ratio **0.7529**）；封面 1,706,804 B / 1,846,199 B；审核清单 2,888 B（十项 PASS）；**09:10:52 DONE**
+- 五平台 verified：公众号 `100002717` / 知乎 `2119351642504029218` / B站 `4318274` / 抖音 `v0200fg10000dcm6vafog65iv7cqrdfg` / 视频号 `export/UzFfBgAAxKyBDHdYH2jMkszT4DCa7N8oQG-ODs7csapG1K_AkA`
+- 时间线：23:35 触发 → 00:25 crawl rc=1（`3417763`）→ 00:32 手写永久缺失清单 → 00:42 PDF → 01:09 audit → 01:17 covers → 01:23 video → 01:24 articles → 01:25 publish → 01:41 公众号 `login_required` → 07:34 验收 / 07:36 解封 → 08:07 首存公众号 → 08:31–08:35 prelude 原位修复 → 08:37 公众号 → 08:52 知乎 → 08:55 B站 → 09:06 抖音 → 09:10 视频号 → 09:10:52 DONE
+
+**新坑（v3.138.0）**
+- **坑 684：抖音竖封面「编辑封面」浮层在槽位内部（`.title-wA45Xd` / 内层 `.cover-Jg3T4p` 绑定 hover）；点外层父绘制层弹窗不开，双封面会都读 1536×1151。** hover 后 click 内层 `.title-wA45Xd` rect 中心，轮询 `.modal-ExKlcK` 含「竖封面」才上传 `vertical-3-4.png` → 弹窗「完成」→ 回读 `covers[1]` 高>宽（860×1148）。未保存的残页关掉重跑一次新上传，从保存请求体抓 ingest video_id。
+- **坑 685：公众号派生 uploader 丢弃第一个 `##` 之前的 prelude，祝福 + 导语不进正文。** `_PREFIX` 收前缀块并排在 `_ORDERED_GROUPS` 最前；保存后断言 `body_start` 含 `blessing_line`；原位修复走备份 → 原 appmsgid `repair-existing` → `wechat-image-order-repair.json`（before/after blocks、`positional_mapping_verified:true`、`saved_in_place:true`）→ 重生成 scene-order 与 receipt，不建第二份草稿。
+- **坑 686：知乎 3 个话题 chip 上限被平台自动带入的话题占满（1154 = 开源许可证/人工智能/大语言模型），配置的「开源许可」加不进去。** capture 如实写实际 `chips` 并在 `nonpersistent_fields` 披露，不伪报 PASS、不为凑 chip 反复改正文。
+- 1154 其他：抖音声明「作者声明：内容为个人观点或见解」；视频号 4:3 卡 720×540 / 竖封面 540×720 / AI 标注回落；公众号摘要 81 字；`audit` 与 sections 同序时直接 `--allow-orphans voiceover sections` 无需事后对账。
 
 ### v3.136.0 (2026-12-23) — 1153 期实跑：视频 concat 重编码 / 知乎日期头保留 / B站封面弹窗假断言 / 审核 sections 后置对账（坑 672-677）
 
