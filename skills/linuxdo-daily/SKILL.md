@@ -1,13 +1,43 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.49.0
+version: 16.50.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.49.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.50.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.50.0 核心改进（2026-12-25 1155 期实跑：多永久缺失 ID 一次写清单 / 视频号 sticky 恢复只认 create 条验收 / DONE 期号 tick 非纯 JSON，坑 687/688/690 见 ai-news-factory v3.139.0）**
+>
+> 1155 期（DATE=2026-12-25，触发 2026-12-24 23:35:00，epoch 1798126500）：
+> Source A **2220** / B **531** → 队列 **546** → 覆盖 **valid=544/546 errors=2**（两个永久缺失 `3423293`（6 条证据）/`3424548`（7 条证据），一次写进同一份清单，下一 tick 即 `START downstream`）
+> → 二次过滤 **50** → daily **494**（全含正文；`excluded_ids=52 == queue−daily`，`gone_ids` 2）。报告 md 15,464 B / press 5,249 B / PDF 612,854 B；
+> 成片 **8,222,556 B / 119.88 s / 1920×1080**，锚点 93.2597 s（ratio **0.7779**）；封面 1,708,283 B / 1,670,752 B；审核清单 3,715 B（十项 PASS）；
+> **08:18:58 DONE**。五平台 verified：公众号 `100002738` / 知乎 `2119628569148184463` / B站 `4323968` /
+> 抖音 `v0300fg10000dcmmqjnog65htvnv548g` / 视频号 `export/UzFfBgAAxN2AdDRAXArPkszT4DCaOrY2tu5AlDPOPt0sarYB3g`。
+> 时间线：23:35 触发 → 00:59 crawl rc=1（`3423293`、`3424548` 两条永久缺失）→ 01:00 一次写双 ID 清单解锁 → 02:56 公众号 → 03:03 知乎 → 03:05 B站 →
+> 03:07 抖音 → **03:10 视频号四探针全落 login.html → 粘性 `login_required`（16/17 stage done、无 DONE）** → 07:47 用户扫码 → 07:47 只读验收 → 07:50 清 block
+> → 08:04 视频号 `CH_UPLOAD_OK` → 08:08 4:3 分享卡 → 08:13 capture → **08:18:58 DONE**。
+>
+> ① **坑 687（坑 559 增补）：一份永久缺失清单必须一次写全所有缺失 ID，别等第二个 ID 攒满证据再补。** 1155 期 `BODY COVERAGE 544/546 errors=2 missing=2`
+> 时 `permanent_gone=0`，retry 文件已堆到 16 个；`3423293` 有 6 条同错证据（`retry0/1/2/3/6/7`）、`3424548` 有 7 条（外加 `retry4`），用同一个
+> `{"date","issue","items":[…]}` 一次写入后，下一次 gated tick 直接 `1155 crawl+merge VALIDATED` 并拉起下游。
+> **判据**：`errors=N` 且每个缺失 ID 各自 ≥6 条同 `error`、无 title 的 checkpoint 证据；用 `permanent_gone()` 校验器实测（`python3 -I -c "import _resume_lock_<issue> as c; print(c.permanent_gone(c.validate_queue(...)))"`）确认返回全部 ID 再交控制权，不要先写单 ID 再去补第二个。
+>
+> ② **坑 688（坑 514/596/641/654 增补，视频号 sticky 恢复）：解封验收用只读探针里「非 interactor」的那一条，`/platform` 本身可 editable=4。**
+> 1155 期扫码 7 分钟后单跑验收：`/platform` `shadow_nodes=3487 / editable=4`，而**同标签**水合后的 `/platform/post/create` 是 `shadow_nodes=4122 / editable=25`、
+> 子 frame `/micro/content/post/create` `child_editable=24`。清 block 前必须落 `evidence/login-verify-after-clear-<issue>.json`，
+> 断言 `create` 条 `login_redirect=false && shadow.editable>0 && child_editable>0`；只拿 `/platform` 的 4 个控件当「已登录」会漏判被限制的发布页。
+> `_unblock_<issue>.py` 的 `REFUSE` 条件直接读这份 evidence（公众号 token 三角 + 视频号 create 条），并只从末尾 JSON 解析 `tick` 输出（坑 690）。
+>
+> ③ **坑 690：`tick` 在已 DONE 的期号上仍会打印 `SOURCE … diagnostics` / `CHECKPOINT coverage`，stdout 不再是纯 JSON；尾部 JSON 才是权威。**
+> 1155 期 08:19 tick 的输出以三段 diagnostics 开头，直接 `json.load(stdin)` 会 `JSONDecodeError`。解析处必须从**最后一个** `{` 开始截取，
+> 或先 `ls data/logs/<issue>-DONE` 再决定是否需要解析；`status` 子命令的 stdout 仍是纯 JSON（坑 610），两者口径不同，不要混用。
+>
+> ④ **1155 其他实测**：Source B 531 行（比前几期 600+ 少）属正常波动，队列仍 ≥500；视频号 4:3 分享卡本期一次落盘 720×540（`confirm_clicks=1`、`crop_confirmed=false` 走直接确认路径），
+> 竖封面平台存 540×720、chips `#今日羊报AI/#AI日报/#开放权重`；抖音竖封面 860×1148、合集无字段跳过；公众号摘要 `digest_len=79`。
+>
 > **🔴 v16.49.0 核心改进（2026-12-24 1154 期实跑：公众号 login_required 粘性 block 恢复 / 永久缺失清单 7 条同错证据 / 五平台只存草稿全 verified，坑 684-686 见 ai-news-factory v3.138.0）**
 >
 > 1154 期（DATE=2026-12-24，触发 2026-12-23 23:35:00，epoch 1798040100）：
@@ -2856,6 +2886,14 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.50.0 (2026-12-25) — 1155 期实跑：双永久缺失 ID 一次解锁 / 视频号 sticky 恢复只认 create 条 / DONE 期号 tick 非纯 JSON（坑 687/688/690 见 ai-news-factory v3.139.0）
+
+- 1155 实测：Source A 2220 / B 531 → 队列 546 → 覆盖 544/546（两条永久缺失 `3423293` 6 条 + `3424548` 7 条，**一份清单一次写全**）→ 二次过滤 50 → daily 494（`excluded_ids` 52 == queue−daily，`gone_ids` 2）；报告 md 15,464 B / press 5,249 B / PDF 612,854 B；成片 8,222,556 B / 119.88 s / 1920×1080（锚点 93.2597 s，ratio 0.7779）；审核清单 3,715 B；DONE 2026-12-25 08:18:58。五平台 verified：公众号 `100002738` / 知乎 `2119628569148184463` / B站 `4323968` / 抖音 ingest id `v0300fg10000dcmmqjnog65htvnv548g` / 视频号 `export/UzFfBgAAxN2AdDRAXArPkszT4DCaOrY2tu5AlDPOPt0sarYB3g`。
+- **坑 687（坑 559 增补）**：`errors=2 missing=2`、retry 已 16 个文件时，只要每个 ID 各自 ≥6 条同 `error` 且无 title，就把所有 ID 写进同一份 `{"date","issue","items":[…]}` 清单；用 `permanent_gone()` 校验器实测返回全部 ID 再放手，下一 gated tick 即 `crawl+merge VALIDATED` 并拉起下游。禁止先写单 ID 再补第二个（多一次 rc=1 空转）。
+- **坑 688（坑 514/596/641/654 增补）**：视频号扫码后的只读验收必须看**同标签水合后的 `/platform/post/create`** —— 1155 期 `/platform` 只有 `shadow_nodes=3487 / editable=4`，`/platform/post/create` 是 `4122 / 25`、子 frame `child_editable=24`。落 `evidence/login-verify-after-clear-<issue>.json`，`_unblock_<issue>.py` 硬断言 `login_redirect=false && editable>0 && child_editable>0` 才清 block。
+- **坑 690**：期号已 DONE 后 `tick` 的 stdout 仍会打印 `SOURCE … diagnostics` / `CHECKPOINT coverage` 前缀（`status` 子命令才是纯 JSON，坑 610），`json.load` 前必须从末尾 `{` 截取或先判 `<issue>-DONE` 存在。
+- 1155 其他：Source B 531 行属正常波动；视频号 4:3 分享卡一次落盘 720×540（`confirm_clicks=1`、`crop_confirmed=false` 直接确认路径）、竖封面 540×720、chips 3 个；抖音竖封面 860×1148、合集无字段跳过；公众号摘要 79 字。
 
 ### v16.49.0 (2026-12-24) — 1154 期实跑：公众号 login_required 粘性 block 恢复 / 永久缺失清单 7 条同错证据 / 五平台只存草稿全 verified（坑 684-686 见 ai-news-factory v3.138.0）
 

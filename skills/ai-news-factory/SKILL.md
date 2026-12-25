@@ -1,13 +1,44 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.138.0
+version: 3.139.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.138.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.139.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.139.0 核心改进（2026-12-25 1155 期实跑：场景映射表改标题后未同步 / 老期派生脚本的正文实体断言 / 知乎 capture 依赖草稿尚未落盘，坑 687-689）**
+>
+> 1155 期（DATE=2026-12-25，触发 2026-12-24 23:35:00，epoch 1798126500）：daily **494 帖**（队列 546，覆盖 544/546，两条永久缺失 3423293 / 3424548，二次过滤 50）
+> → 6 场景成片 **8,222,556 B / 119.88 s / 1920×1080**，锚点 93.2597 s（ratio **0.7779**）；封面 1,708,283 B / 1,670,752 B；审核清单 3,715 B；圣诞祝福含「圣诞」。
+> 五平台 verified：公众号 `100002738` / 知乎 `2119628569148184463` / B站 `4323968` /
+> 抖音 `v0300fg10000dcmmqjnog65htvnv548g` / 视频号 `export/UzFfBgAAxN2AdDRAXArPkszT4DCaOrY2tu5AlDPOPt0sarYB3g`。
+> 时间线：23:35 触发 → 00:59 crawl rc=1（双永久缺失）→ 01:00 一次清单解锁 → 02:06 TTS 定稿 → 02:19 封面 → 02:31 成片 → 02:56 公众号
+> → 03:03 知乎 → 03:05 B站 → 03:07 抖音 → 03:08 视频号 `login_required`（16/17）→ 07:50 清 block → 08:04 视频号 → **08:18:58 DONE**。
+>
+> ① **坑 687（场景图文对应表）：`scene_image_order` / `*_scene_order` 里的标题是「本脚本自己写的常量」，改文章 h2 时不会自动跟着变。**
+> 1155 期 worker 把 `wechat-sections-1225.json` 的 h2 从「专业锚点：开放权重（Open Weights）」改成「专业锚点：开放权重」，但 `scene_image_order_1155.py` 仍是旧标题，
+> 于是 `wechat_upload_1155.py` 在 `interleave_scene_images()` 抛 `ValueError: unplaced [5]`（scene5 找不到所属小节）——公众号尚未打开编辑器就 rc=1。
+> **规则**：① 任何 h2 改名必须同时改 `scene_image_order_<issue>.py` 的 `SECTION_TO_SCENE`、`zhihu_scene_order_<issue>.py` 的 `headings`（有两份同样的字面量列表）、
+> `wechat-sections-<MMDD>.json` 与 `content.json` scene 标题，四处 `grep` 一遍常量名后再跑上传；② 先在本地跑一次「解析文章 → `interleave_scene_images` → 断言 `assigned == expected`」
+> 的哑测（`runpy.run_path` 加载映射函数，不连浏览器），通过后才 `wechat_upload_<issue>.py open`；③ 报错信息里的 `unplaced [N]` 直接指认哪个 scene 没找到小节，别去重开草稿。
+>
+> ② **坑 688（派生脚本断言层）：`zhihu_scene_order_/scene_image_order_` 从上一期派生时会把「上一期真实标题」一起带过来，`headings=[…]` 与 `assert` 都要按本期重写。**
+> 1155 派生后 `zhihu_scene_order_1155.py` 里仍是「订阅 X 14 天试用：失败集中在支付与取消规则」「蚂蚁集团开源新模型与 MITNC 协议：先读许可证原文」等 1154 标题，
+> 本期文章根本没有这些小节 → 回读只拿到新标题，脚本 `AssertionError` 空跑。**规则**：派生后 `grep -nE "headings=|SECTION_TO_SCENE|assert .*(in body|in text)"` 逐条对照本期
+> `wechat-article-*.md` / `zhihu-article-*.md` 的真实 h2 重写；本期 1155 的解法就是 worker 用 `t.replace()` 把 `headings=[...]` 整体替换成保存后回读到的真实小标题再跑（`SCENE_ORDER_OK`）。
+>
+> ③ **坑 689：`zhihu_scene_order` 必须在 `zhihu_upload_<issue>.py all` 之后跑，它依赖草稿 `step_capture` 已落盘的 `evidence/zhihu-capture.json`。**
+> 1155 期先跑 `zhihu_scene_order_1155.py` 立刻 `FileNotFoundError: …/evidence/zhihu-capture.json`，不是映射错、也不是上传失败；补跑顺序是
+> `zhihu_upload_1155.py all`（内部 `step_capture` 重开回读并写 capture）→ `zhihu_scene_order_1155.py` → 生成 `upload_zhihu.json` receipt → `receipt zhihu`。
+> 公众号侧同理：`wechat_scene_order` 依赖 `wechat-capture.json` / `wechat-expected-body.txt`，不能早于 `wechat_upload` 的 `verify` 步。
+>
+> ④ **1155 其他实测**：TTS 先按原始语速量出 `raw_total=123.504 s / raw_anchor_ratio=0.7777`，再 `atempo=1.029` 压到 `119.901 s`（ratio 0.7778），anchor 写入 `content.json.anchor` 的
+> `start_seconds/measured_ratio/measurement_status=verified_real_wav`；成片渲染 `ratio 0.7779` 与 TTS 实测差 0.0001 属正常（titlebar/字幕 overlay 不影响音频起点）。
+> 抖音双封面本期一次通过（竖封面 860×1148，坑 684 的「编辑封面」浮层路径可直接复用）；公众号 `digest_len=79`；视频号 4:3 卡 `crop_confirmed=false` 走直接确认路径一次落盘。
+> 审核清单正文必须含当前期号/日期，且 `audit` 证据里的 `blessing_line` 逐字出现在清单里（本期「圣诞」门禁）。
+>
 > **🔴 v3.138.0 核心改进（2026-12-24 1154 期实跑：公众号 prelude 丢祝福 / 抖音竖封面浮层 / 知乎话题 chip 被自动话题占满，坑 684-686）**
 >
 > 1154 期（DATE=2026-12-24，触发 2026-12-23 23:35，epoch 1798040100）：daily **499 帖**（队列 533，覆盖 532/533，永久缺失 `3417763`，二次过滤 33）
@@ -8913,6 +8944,20 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.139.0 (2026-12-25) — 1155 期实跑：场景图文映射改标题未同步 / 派生脚本残留上期标题 / 知乎 capture 依赖草稿落盘（坑 687-689）
+
+**实测数据（DATE=2026-12-25，触发 2026-12-24 23:35:00，epoch 1798126500）**
+- daily **494 帖**（队列 546，覆盖 544/546，2 条永久缺失 `3423293`/`3424548`，二次过滤 50）；报告 md 15,464 B / press 5,249 B / PDF 612,854 B（5 页）
+- 6 场景成片 **8,222,556 B / 119.88 s / 1920×1080**，锚点 93.2597 s（ratio **0.7779**）；封面 1,708,283 B / 1,670,752 B；审核清单 3,715 B（十项 PASS）；**08:18:58 DONE**
+- 五平台 verified：公众号 `100002738` / 知乎 `2119628569148184463` / B站 `4323968` / 抖音 `v0300fg10000dcmmqjnog65htvnv548g` / 视频号 `export/UzFfBgAAxN2AdDRAXArPkszT4DCaOrY2tu5AlDPOPt0sarYB3g`
+- 时间线：23:35 触发 → 00:59 crawl rc=1 → 01:00 双 ID 清单解锁 → 02:06 TTS 定稿 → 02:19 封面 → 02:31 成片 → 02:56 公众号 → 03:03 知乎 → 03:05 B站 → 03:07 抖音 → 03:08 视频号 `login_required`（16/17）→ 07:50 清 block → 08:04 视频号 → 08:18:58 DONE
+
+**新坑（v3.139.0）**
+- **坑 687：改文章 h2 标题必须同步 `SECTION_TO_SCENE` / `headings=` 常量；否则 `interleave_scene_images()` 抛 `ValueError: unplaced [N]`，编辑器都还没打开。** 不连浏览器的哑测：`runpy.run_path` 加载映射函数 → 解析文章 → 断言 `assigned == expected`，通过后再跑上传。
+- **坑 688：派生 `scene_image_order_<issue>.py` / `<platform>_scene_order_<issue>.py` 会带上上一期真实标题，`grep -nE "headings=|SECTION_TO_SCENE|assert .*(in body|in text)"` 逐条按本期文章重写。**
+- **坑 689：`zhihu_scene_order` 必须排在 `zhihu_upload_<issue>.py all` 之后（依赖 `evidence/zhihu-capture.json`）；公众号 `wechat_scene_order` 同理由 `wechat_upload` 的 `verify` 步先落 capture。** 早跑只会 `FileNotFoundError`，不要误判成映射或上传失败。
+- 1155 其他：TTS `raw_total=123.504 s → atempo 1.029 → 119.901 s` 后 `anchor.measurement_status=verified_real_wav`，渲染 ratio 0.7779；抖音竖封面 860×1148 一次通过；视频号 4:3 卡 `crop_confirmed=false` 直接确认路径一次落盘 720×540；公众号摘要 79 字；审核清单须含本期期号/日期与 `blessing_line` 逐字。
 
 ### v3.138.0 (2026-12-24) — 1154 期实跑：抖音竖封面浮层 / 公众号 prelude 丢祝福 / 知乎话题 chip 被自动话题占满（坑 684-686）
 
