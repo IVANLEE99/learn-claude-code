@@ -1,13 +1,61 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.50.0
+version: 16.51.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.50.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.51.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.51.0 核心改进（2026-12-26 1156 期实跑：网关批量 403 让 worker 长睡空转 / status 不含 worker 字段 / 压缩成功要先见 compact_output_chars 增长 / 手写 unblock 脚本 / 派生期号写死，坑 693-698）**
+>
+> 1156 期（DATE=2026-12-26，触发 2026-12-25 23:35:00，epoch 1798212900）：
+> Source A **2218** / B **608** → 队列 **527** → 覆盖 **valid=525/527 errors=2**（两条永久缺失 `3423293`（10 条同错证据）/`3429321`（11 条同错证据），01:42 一次写进同一份清单）
+> → 二次过滤 **40** → daily **485**（全含正文；`excluded_ids=42`、`gone_ids=2`，报告里按集合差复算 40）。报告 md 18,751 B / press 6,173 B / PDF 666,881 B（6 页）；
+> 成片 **7,376,555 B / 119.88 s / 1920×1080**，锚点 92.2682 s（ratio **0.7697**）；封面 1,801,070 B / 1,748,716 B；审核清单 4,038 B（15 个 PASS）；**12:49:15 DONE**。
+> 五平台 verified：公众号 `100002749` / 知乎 `2120087155041215240` / B站 `4330801` / 抖音 `v0200fg10000dcnilm7og65mat1dgr20` / 视频号 `export/UzFfBgAAxLGBWCd6N07JkszT4DCaM9YSzUAWT6jEBTXshq1gjQ`。
+> 时间线：23:35 触发 → **23:36–02:36 Source A 连续 37 次 transient（代理/证书抖动）+ attempt 1 空转等待（坑 693/694）** → 00:13/00:15 双源落盘 → 01:42 双 ID 永久缺失清单 →
+> **02:36–08:04 attempt 2–55 全部被网关 403 秒退（坑 695：33 次 `client_not_allowed`、18 次 `Not enough quota`、3 次 `gift_key_invalid`）** → 08:04 attempt 56 压缩成功（`compact_output_chars` 1292→15037→28193→41527，`compact_boundary` 后继续）→ 08:11 report/press/pdf →
+> 08:18 content（`raw_total 162.456 s → atempo 1.354 → 119.893 s`，`raw_anchor_ratio 0.7695`）→ 08:19 audit → 08:20 covers → 08:33 video → 08:42 articles/publish → 09:21 公众号 → 10:13 知乎（**坑 697**）→ 10:34 B站 → 10:52 抖音 →
+> 11:11 视频号四探针落 login.html 粘性 `login_required`（16/17）→ 12:21 用户告知已登录 → 12:22 手写 `_unblock_1156.py` 清 block（**坑 698**）→ 12:39 `CH_UPLOAD_OK` → 12:42 4:3 卡 720×540 → 12:45 capture → 12:47 receipt → **12:49:15 DONE**。
+>
+> ① **坑 693（坑 520/661 增补，本期最贵）：inherited job lease 的 worker 若「只读 status + `sleep 180~600` 轮询」超过 30 分钟，不是健康自愈，是自锁。**
+> 1156 attempt 1（01:44–02:36，prompt 已带「Spend at most one status read, then produce real stage work」）在写了一次 `progress report` 之后连开 9 个 `sleep 20/60/180/300/600` 循环，
+> thinking 原文是「下游 worker 仍持有租约…我不会启动第二个 worker，继续观察」——它把**自己**当成那个「下游 worker」。判据：`worker.child.stat=Ss` 且 `%CPU≈0`、
+> `data/logs/<issue>-worker-<n>-*.stream.jsonl` 只有 `tool_progress` 心跳（`sleep N` 改动 output 时间戳 ⇒ `monitor_child` 的 `last_activity` 永远被刷新、`STALL_SECONDS=1800` 的
+> `reclaim()` 永远不触发）、目标 stage 无新产物。**处理**：这是 worker 自锁而非竞争，允许由 L2/操作者终止该 attempt 的 child（`Ctrl`-级 SIGTERM），
+> job lease 释放后下一 tick 自动起 attempt n+1；**不要**改 state、**不要**手工起第二个 worker。派生 prompts 时把「先写产物再等待」写成硬约束（本期 §0 已加）。
+>
+> ② **坑 694（坑 575/576 增补）：Source A 连续 37 次 `transient attempt=1..3 → rc=1` 是网络层抖动（本期为代理/证书错误），不是欠抓。**
+> 1156 23:36–02:36 的 `crawl.log` 全是 `Source A transient attempt=1..3` + `rc=1 Source A failed after 3 attempts`，同一时段 `curl -x 127.0.0.1:7897 https://linux.do/...` 返回
+> `000 / rc=35`（代理端口在但不通），直连返回 403。判据：**日志里没有 `short list` / `scroll … rows` 行，全是 transient** ⇒ 网络问题，继续等 L1/L2 节拍，不要落 `source` block、
+> 不要手写清单；网络恢复后 Source A 一次拿到 2218 行、Source B 608 行（正常密度）。若 30 分钟以上仍全 transient，先只读测代理（`curl -sS -m 8 -o /dev/null -w '%{http_code}' -x http://127.0.0.1:7897 https://linux.do/`）再决定是否请用户修代理。
+>
+> ③ **坑 695：网关侧批量 403（`client_not_allowed` / `Not enough quota` / `gift_key_invalid`）期间，`attempts` 会一路涨到 50+，每次 resume 先做上下文压缩、压缩请求同样被拒。**
+> 1156 attempt 2–55（02:36–08:04）每条 stream 只有：`init` → `status: compacting` → `compact_result=failed`（error 原文即上三类之一）→ assistant 合成 403 → `result` 退出，单条 2–70 s。
+> **判据**：`data/logs/<issue>-worker-<n>-*.stream.jsonl` 里 `compact_result: failed` 且 `compact_error` 是 401/403 鉴权类；`attempts` 单调上涨、`last_exit=1`、`next_retry_epoch` 每次 +180 s。
+> **处理**：不要清 `session_id`（会话本身没坏，压缩成功后会继续，见坑 696）；把证据（错误原文计数）汇报给用户，请其修网关额度/客户端白名单；网关恢复后不需要任何手工动作，L2 下一节拍自动成功。
+>
+> ④ **坑 696（坑 504/614 增补）：「压缩成功」的唯一判据是 `compact_output_chars` 增长到非 0 且出现 `status: null / compact_result: success` + `compact_boundary`。**
+> 1156 attempt 56 的 stream：`compacting`（0）→（0）→ 1292 → 15037 → 28193 → 41527 → `success` → `compact_boundary` → 继续 `thinking_tokens` 与真实工具调用。
+> 会话已 52.9 MB、resume 日志 `resume_transcript_bytes=52874482`；压缩成功后同一 session（`abc42623…`）直接续跑并完成全部下游 14 个 stage。
+> **别**在「compacting」阶段就判死、清 session 或换模型；只有 `compact_result: failed` + 鉴权错误才是外部故障（坑 695）。
+>
+> ⑤ **坑 697（坑 520 增补，编排器侧）：巡检脚本读 `scheduler status` 的 `worker` 字段会拿到 `None`——`status` 的顶层键只有 `action/armed/blocked/date/gated/issue/leases/now/session_id/stages/status/trigger_epoch`。**
+> 1156 巡检时用 `d.get('worker')` 一直是 `None`，误以为「attempts 字段丢失」。**要 attempts/last_exit/next_retry_epoch 就读 `.pipeline-state-<date>.json` 的 `worker` 对象**，
+> `status.leases.job.busy` 才是「worker 是否在跑」的权威；两者口径不同，别混用。
+>
+> ⑥ **坑 698：`data/_unblock_<issue>.py` 不是自动生成的——每期都要按 1155/1156 的模板手写一份（`docs` 里只有 ≥1155 的样例）。**
+> 1156 视频号 11:11 落粘性 `login_required` 后，用户 12:21 说「视频号已登陆」，此时期望的 `_unblock_1156.py` 并不存在；直接照搬 `_unblock_1155.py` 也不行——它的 `EVID` 写死 `2026-12-25`、
+> 证据断言文案含上期数字。正确顺序：① 先跑 `news-pipeline/<date>/scripts/login_verify_<issue>.py` 做只读验收（本期 `/platform/post/create` `shadow_nodes=4121 / editable=25 / child_editable=24`、
+> 公众号 `token=2055351113`）并落 `evidence/login-verify-after-clear-<issue>.json`；② 复制上一期 `_unblock_*.py` → 改 `import _scheduler_<issue>`、`EVID` 路径、marker 文件名与 `unblocked_by` 文案中本期数字；
+> ③ 运行后应输出 `{"cleared": true, "status": "interrupted"}`，把 `BLOCKED.json` 改名 `.cleared-<ts>-<hex>.json`；④ 不再手工 tick——本期 L2 在 12:22:59 自行拉起 attempt 57 完成剩余 `upload_channels`。
+> **验收 evidence 的门禁值**：`channels.ok is True && login_redirect is False && shadow.editable>0 && shadow_nodes>20 && child_editable>0`，外加公众号 `ok && has_token`。
+>
+> ⑦ **1156 其他实测**：`archive` 的 `completed_at` 被后续 checkpoint 重写成 12:22:59（坑 539 同族），抓取时长看 `crawl.log` 末尾与 `data/daily/<date>.json` mtime（01:42）；
+> Source B 608（LLM 标签过滤后）属正常；`excluded_ids=42`、`gone_ids=[3423293, 3429321]`、报告按集合差写「二次过滤 40 条」与 `len(set(excluded)-set(gone))=40` 一致；审核清单 15 个 PASS 含「祝福」行与 `blessing_line` 逐字。
+>
 > **🔴 v16.50.0 核心改进（2026-12-25 1155 期实跑：多永久缺失 ID 一次写清单 / 视频号 sticky 恢复只认 create 条验收 / DONE 期号 tick 非纯 JSON，坑 690-692）**
 >
 > 1155 期（DATE=2026-12-25，触发 2026-12-24 23:35:00，epoch 1798126500）：
@@ -2886,6 +2934,16 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.51.0 (2026-12-26) — 1156 期实跑：网关批量 403 长睡空转 / status 无 worker 字段 / 压缩成功判据 / 手写 unblock 脚本（坑 693-698；ai-news-factory 侧对应坑 690-694）
+
+- 1156 实测：Source A 2218 / B 608 → 队列 527 → 覆盖 525/527（两条永久缺失 `3423293` 10 条 + `3429321` 11 条同错证据，**一份清单一次写全**）→ 二次过滤 40 → daily 485（`excluded_ids` 42 == queue−daily、`gone_ids` 2）；报告 md 18,751 B / press 6,173 B / PDF 666,881 B（6 页）；成片 7,376,555 B / 119.88 s / 1920×1080（锚点 92.2682 s，ratio 0.7697）；审核清单 4,038 B；DONE 2026-12-26 12:49:15。五平台 verified：公众号 `100002749` / 知乎 `2120087155041215240` / B站 `4330801` / 抖音 ingest id `v0200fg10000dcnilm7og65mat1dgr20` / 视频号 `export/UzFfBgAAxLGBWCd6N07JkszT4DCaM9YSzUAWT6jEBTXshq1gjQ`。
+- **坑 693（坑 520/661 增补）**：inherited lease 的 worker「只读 status + `sleep 180~600` 轮询」9 轮、`%CPU≈0`、stream 只有心跳 → 自锁，不是竞争；`monitor_child` 的 `last_activity` 被心跳刷新，`STALL_SECONDS` 永不触发。由 L2/操作者终止该 attempt child，下一 tick 自动接力；不改 state、不起第二个 worker。
+- **坑 694（坑 575/576 增补）**：Source A 连续 37 次 `transient attempt=1..3 + rc=1` 且无 `short list`/`scroll rows` 行 ⇒ 代理/证书网络抖动，继续等节拍；代理只读探测 `curl -x http://127.0.0.1:7897 https://linux.do/` 返回 `000/rc=35` 即证。
+- **坑 695 / 696**：网关 403（`client_not_allowed` 33 次 / `Not enough quota` 18 次 / `gift_key_invalid` 3 次）期间 attempt 一路涨到 55、每次 resume 先压缩再被拒；**不要清 session**——压缩成功的判据是 `compact_output_chars` 非 0 增长 + `compact_result: success` + `compact_boundary`（本期 1292→41527 后同 session 续跑到底）。
+- **坑 697**：`status` 顶层**没有** `worker`；attempts/last_exit/next_retry_epoch 读 `.pipeline-state-<date>.json`，`leases.job.busy` 判 worker 是否在跑。
+- **坑 698**：`_unblock_<issue>.py` 需每期手写（复制上期改 issue/EVID/期号文案），先跑 `login_verify_<issue>.py` 落 `login-verify-after-clear-<issue>.json` 再清 block；本期清完 L2 自动拉起 attempt 57 只补 `upload_channels`。
+- 1156 其他：`archive` 的 `completed_at` 被 checkpoint 重写（看 `crawl.log` 末尾 + daily mtime）；审核清单 15 个 PASS 含祝福行。
 
 ### v16.50.0 (2026-12-25) — 1155 期实跑：双永久缺失 ID 一次解锁 / 视频号 sticky 恢复只认 create 条 / DONE 期号 tick 非纯 JSON（坑 690-692；ai-news-factory 侧对应坑 687-689）
 

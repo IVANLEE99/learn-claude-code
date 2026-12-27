@@ -1,13 +1,46 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.139.0
+version: 3.140.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.139.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.140.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
+> **🔴 v3.140.0 核心改进（2026-12-26 1156 期实跑：知乎图片上传半途失败要原位重放同一编辑器 / `all` 不落 capture / 视频号 4:3 卡确认按钮 / 竖封面槽被横帧预填，坑 690-694）**
+>
+> 1156 期（DATE=2026-12-26）：daily **485 帖**（队列 527，覆盖 525/527，两条永久缺失 `3423293`/`3429321`，二次过滤 40）
+> → 6 场景成片 **7,376,555 B / 119.88 s / 1920×1080**，锚点 92.2682 s（ratio **0.7697**）；封面 1,801,070 B / 1,748,716 B（1536×1152 / 1152×1536）；审核清单 4,038 B（15 个 PASS）。
+> 场景图 6/6 由 rainflow 生成（1672×941，均 1.7–1.9 MB），封面同为 rainflow 新生成；TTS `raw_total 162.456 s → atempo 1.354 → 119.893 s`（`raw_anchor_ratio 0.7695`）。
+> 五平台 verified：公众号 `100002749` / 知乎 `2120087155041215240` / B站 `4330801` / 抖音 `v0200fg10000dcnilm7og65mat1dgr20` / 视频号 `export/UzFfBgAAxLGBWCd6N07JkszT4DCaM9YSzUAWT6jEBTXshq1gjQ`。
+> 时间线：08:11 report/press/pdf → 08:18 content（6 场景）→ 08:19 audit（15 PASS）→ 08:20 covers → 08:33 video → 08:42 articles/publish → 09:21 公众号 → **09:45–10:13 知乎图片半途失败并原位重放（坑 690/691）** →
+> 10:34 B站（草稿箱 7 个，未满 30）→ 10:52 抖音（`recovery_banner`/`independent_banner_check` 均 true）→ 11:11 视频号 sticky `login_required` → 12:22 清 block → 12:39 `CH_UPLOAD_OK` → 12:42 4:3 卡 720×540（**坑 692/693**）→ 12:45 capture（chips 3 个，竖封 540×720）→ 12:49:15 DONE。
+>
+> ① **坑 690：知乎 `zhihu_upload_<issue>.py all` 上传途中失败后，草稿会留下「blob / 上传失败」块 + 同一张图两个块 + 剩余占位符；不能只补一块，必须对同一个 article_id 原位重放整篇。**
+> 1156 09:45 首跑在第 2 张图失败：回读 blocks 里 i=6 `hasImg blob「上传失败」`、i=10/11 同一 URL 两块、剩 4 个 placeholder。按坑 609 用编辑 URL（`https://zhuanlan.zhihu.com/p/<id>/edit`）
+> 重跑 `zhihu_upload_<issue>.py all`：`[clear]` → `[title]` → `[body]` → `[images]` → `[video]` → `[cover]` → `[decl]` → `[column skip]` → `[topics]`，仍是同一 `article_id`、不新建草稿；
+> 之后重开仍缺 `scene5`（`body_img_blocks=5`），再按坑 597 在「专业锚点」段末单独补 `zhihu-images/scene5.jpg` → `body_img_blocks=6`、`natural_widths` 全 1440 → `zhihu-image-repair-<issue>.json`（`rebuilt_draft:false`、`saved_in_place:true`）。
+> **纪律**：图片上传 rc=1 后先回读 block 列表分类（blob/重复/缺失），blob 或重复 ≥2 处走「原位整篇重放」，单块缺失才走定点补；两轮都失败才停。
+>
+> ② **坑 691（坑 689 增补）：`zhihu_upload_<issue>.py all` 不写 `evidence/zhihu-capture.json`——capture 只在 `capture` 步或 `repair-existing` 分支里落盘。**
+> 1156 第一次 `all` 后 `grep zhihu-capture` 是空的，随后单独跑 `zhihu_upload_<issue>.py capture` 才写出（首轮 rc=1 因为 `failed_blocks=1`）；重放修复后再跑一次 capture 得 `rc=0`
+> 且 `https=7 / real_imgs=6 / body_img_blocks=6 / chips=[人工智能, 大语言模型, API]`。**顺序**：`all` →（按需 `capture` 定位）→ 定点补 → `capture` 复验 → `zhihu_scene_order_<issue>.py` → `upload_zhihu.json` → `receipt zhihu`。别把「没有 capture 文件」当成映射错。
+>
+> ③ **坑 692（坑 564/608 增补，视频号 4:3 分享卡）：弹窗里同时有「确定」和「确认」两套按钮（1156 观测到 `["取消","确定","取消","确认"]`），按「确认」且**点击一次**即落盘。**
+> 1156 `channels_horizon` 记录 `modal:true, crop_confirmed:false, confirm_clicks:1`，重开回读 `card 720×540` 一次通过；`.horizon-mask-layer` 仍拦截 pointer events，所以点击只能是坐标 `mouse.click`，
+> 且必须先等「预览图生成中」消失。二次点击会把已生成的 4:3 重置回 16:9（720×405），不要「保险起见再点一下」。
+>
+> ④ **坑 693（坑 541/653 增补）：视频号竖封面槽维护页会先把 1920×1080 视频帧塞进槽位，回读 class 带 `cover-img-horizontal` 即判定「被横帧预填」。**
+> 1156 `channels-upload-note.json` 里 `vertical_slot_after.vertical = 810×1080, cls=vertical-img-size cover-img-horizontal`、`horizon=1920×1080`；worker 通过「编辑个人主页卡片」弹窗显式上传 `vertical-3-4.png`，
+> 保存后重开回读 `cover_slot 540×720`（3:4）才 verified。**判据**：只认 `.vertical-img-wrap .vertical-img-size`，class 含 `cover-img-horizontal` 或尺寸 16:9 一律视为未上传，必须显式补传。
+>
+> ⑤ **坑 694（编排器侧）：`status` 的 JSON 顶层没有 `worker` 字段，`scheduler status` 只给 `leases`；attempts / last_exit / next_retry_epoch 要去 `.pipeline-state-<date>.json` 的 `worker` 对象里读。**
+> 本章与 linuxdo-daily v16.51.0 坑 697 同源：巡检脚本里 `d.get('worker')` 恒为 `None`，不代表 worker 字段丢失；`leases.job.busy` 才是「有没有 worker 在跑」。
+>
+> ⑥ **1156 其他实测**：视频号 topic chips 由描述里的 `#今日羊报AI #AI日报 #AgentHarness` 自动解析（3 个，无需点「#话题」）；抖音竖封面、双封面一次通过；知乎 `nonpersistent_fields` 2 项（创作声明、专栏软字段）；
+> 公众号 `digest_len=88`、`real_imgs=7 == expected_imgs`、`residual_placeholders=0`；B站草稿箱 `draft_ids` 7 个（坑 522 的 30 上限未触及）。
+>
 > **🔴 v3.139.0 核心改进（2026-12-25 1155 期实跑：场景映射表改标题后未同步 / 老期派生脚本的正文实体断言 / 知乎 capture 依赖草稿尚未落盘，坑 687-689）**
 >
 > 1155 期（DATE=2026-12-25，触发 2026-12-24 23:35:00，epoch 1798126500）：daily **494 帖**（队列 546，覆盖 544/546，两条永久缺失 3423293 / 3424548，二次过滤 50）
@@ -8944,6 +8977,22 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.140.0 (2026-12-26) — 1156 期实跑：知乎图片半途失败原位重放 / all 不落 capture / 视频号 4:3 确认按钮与竖封面预填（坑 690-694）
+
+**实测数据（DATE=2026-12-26，触发 2026-12-25 23:35:00，epoch 1798212900）**
+- daily **485 帖**（队列 527，覆盖 525/527，2 条永久缺失 `3423293`/`3429321`，二次过滤 40）；报告 md 18,751 B / press 6,173 B / PDF 666,881 B（6 页）
+- 6 场景成片 **7,376,555 B / 119.88 s / 1920×1080**，锚点 92.2682 s（ratio **0.7697**）；封面 1,801,070 B / 1,748,716 B；审核清单 4,038 B（15 个 PASS）；**12:49:15 DONE**
+- 五平台 verified：公众号 `100002749` / 知乎 `2120087155041215240` / B站 `4330801` / 抖音 `v0200fg10000dcnilm7og65mat1dgr20` / 视频号 `export/UzFfBgAAxLGBWCd6N07JkszT4DCaM9YSzUAWT6jEBTXshq1gjQ`
+- 时间线：08:11 report/press/pdf → 08:18 content → 08:19 audit → 08:20 covers → 08:33 video → 08:42 articles/publish → 09:21 公众号 → 09:45–10:13 知乎重放修复 → 10:34 B站 → 10:52 抖音 → 11:11 视频号 `login_required` → 12:22 清 block → 12:39 `CH_UPLOAD_OK` → 12:42 4:3 卡 → 12:45 capture → 12:47 receipt → 12:49:15 DONE
+
+**新坑（v3.140.0）**
+- **坑 690：知乎首跑在第 2 张图失败会留下 blob 失败块 + 同图双块 + 剩余占位符；对同一 `article_id` 原位 `all` 整篇重放（clear→title→body→images→video→cover→decl→topics），再对仍缺的单块定点补，`rebuilt_draft=false`。**
+- **坑 691：`zhihu_upload_<issue>.py all` 不写 capture；必须单独跑 `capture` 步（首轮会因 `failed_blocks` rc=1），修复后再 `capture` 复验 `https=len(scenes)+1`、`body_img_blocks=len(scenes)`。**
+- **坑 692：视频号 4:3 分享卡弹窗同时有「确定」「确认」，按「确认」只点一次；二次点击会把卡片重置回 720×405。**
+- **坑 693：视频号竖封面槽 class 含 `cover-img-horizontal`（810×1080）即被视频帧预填，必须经「编辑个人主页卡片」显式上传 `vertical-3-4.png`，重开回读 540×720 才算 verified。**
+- **坑 694：`scheduler status` 顶层无 `worker` 字段；attempts/last_exit/next_retry_epoch 读 `.pipeline-state-<date>.json`。**
+- 1156 其他：场景图 6/6 rainflow（1672×941）、封面 rainflow 新生成；TTS `raw_total 162.456 s → atempo 1.354 → 119.893 s`；视频号 chips 3 个由描述 `#` 自动解析；抖音双封面一次通过；公众号 `digest_len=88`。
 
 ### v3.139.0 (2026-12-25) — 1155 期实跑：场景图文映射改标题未同步 / 派生脚本残留上期标题 / 知乎 capture 依赖草稿落盘（坑 687-689）
 
