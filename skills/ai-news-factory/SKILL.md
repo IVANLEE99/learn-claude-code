@@ -1,12 +1,36 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.140.0
+version: 3.141.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.140.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.141.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.141.0 核心改进（2026-12-27 1157 期实跑：知乎首跑编辑器未挂载 `step_clear` 崩溃 / 视频号 4:3 卡一次确认 / 代理 7897 仍在 / 失败 attempt 可续跑，坑 695-697）**
+>
+> 1157 期（DATE=2026-12-27）：daily **330 帖**（队列 360，覆盖 359/360，1 条永久缺失 `3429321`，二次过滤 29）
+> → 6 场景成片 **6,996,709 B / 119.92 s / 1920×1080**，锚点 88.7564 s（ratio **0.7401**）；封面 1,750,221 B / 1,684,173 B（1536×1152 / 1152×1536）；审核清单十项 PASS。
+> 场景图 6/6 与双封面均由 rainflow 生成（1672×941，均 1.4–1.9 MB；scene4 首次 502 重试一次成功）；TTS 后 `ratio 0.7401`。
+> 五平台 verified：公众号 `100002760` / 知乎 `2120354351956899827` / B站 `4336153` / 抖音 `v0200fg10000dco12p7og65kghem8vg0` / 视频号 `export/UzFfBgAAxNOAZGRRBiLJkszT4DCaezjlbhGuEUIzKxbpbduG1w`。
+> 时间线：01:30 PDF → 01:55 content → 01:56 audit → 02:13 covers → 02:26 video → 02:51 articles/publish → 02:59 公众号 → **03:02 知乎首跑崩溃 → 03:05 重跑成功** → 03:10 B站 → 03:12 抖音 → 03:14 视频号上传 → 03:16 4:3 卡 720×540 → 03:17 capture → 03:18:44 视频号 receipt → **03:18:57 DONE**。
+>
+> ① **坑 695（本期唯一新上传故障）：知乎 `zhihu_upload_<issue>.py all` 首跑在 `[clear]` 崩：`Page.evaluate: TypeError: Cannot read properties of null (reading 'focus')`——重开编辑页后 `div.public-DraftEditor-content` 还没挂载。**
+> 1157 03:02 首跑（`data/logs/1157-zhihu.log`）在 `step_clear` 取到 null 后直接 `el.focus()` 抛错；worker 只读检查 `/write` 页面后，**同一条命令原样重跑一次**（03:05 `1157-zhihu2.log`）就 `[clear] → [title] → [body] → [images] 6/6 → [video] → [cover] → [decl] → [topics] → ZHIHU_DRAFT_OK` 全通过。
+> **判据与纪律**：`zhihu_upload` rc=1 且日志里只有 `[clear]` + `focus` null ⇒ 编辑器未加载，**不是**草稿问题；不要清正文、不要重建草稿、不要改脚本，**等编辑器出现后（`wait_for_selector('div.public-DraftEditor-content')` 或直接重跑 `all`）再试**，最多两次；两次仍 null 才查 CDP/登录态。派生脚本可在 `step_clear` 前加 `page.wait_for_selector('div.public-DraftEditor-content', timeout=30000)`。
+>
+> ② **坑 696（坑 692/693/541 增补）：视频号 4:3 分享卡「确认」按钮一次即落盘（1157 复现 1156 路径）：`channels-horizon.json` 记 `card={w:720,h:540}, confirms 1, crop_confirmed:false`，重开回读 `CHANNELS_HORIZON {"w":720,"h":540}`。**
+> 1157 上传顺序：03:14 `CH_UPLOAD_OK export/UzFfBgAAxNOAZGRRBiLJkszT4DCaezjlbhGuEUIzKxbpbduG1w`（`draft list total 3 ours 1`）→ 03:16 horizon 卡 720×540 → 03:17 `CHANNELS_CAPTURE_OK ... [720, 540] ['#今日羊报AI','#AI日报','#Codex额度']`（重开回读竖封面 540×720）→ 03:18:44 `upload_channels` verified。
+> **竖封面**：本次上传后 `vertical slot = 810×1080, cls=vertical-img-size cover-img-horizontal`（平台视频帧预填），worker 经「编辑个人主页卡片」显式上传 `vertical-3-4.png` 后回读 540×720；**规范同坑 693，不要因回读有 810×1080 就跳过**。
+> **AI 标注**：`mark` 保存前设过 `Contains AI-generated content`，重开回读 `选择视频标注` → 按坑 600 写进 `nonpersistent_fields`，不重传。
+>
+> ③ **坑 697（坑 384/664 增补，端点与代理）：本轮 127.0.0.1:7897 一度 `lsof` 看不到 listener、`curl -x 7897` 却返回 400（代理正常），worker 据此继续走 rainflow；`scutil --proxy` 的系统代理是 127.0.0.1:1082（MacPacket），不要误改用系统代理。**
+> 判据：rainflow 生成日志 `endpoint rainflow selected; model=gpt-image-2 scene N generated rainflow (1672, 941) 1756104`；scene4 出现 `rainflow attempt 1 non-json response status=502 bytes=16` 后脚本自带 retry 成功，**502 不是额度耗尽证据**，不切 prism（本期只有 1 次 502 重试、0 次 prism）。
+>
+> ④ **1157 其他实测**：公众号 `verify` 走 `draft-list reopen failed; falling back to a fresh tab on the saved edit URL`（坑 547 回退路径）后 `MP_VERIFY_OK`，`real_imgs=7/7, residual_placeholders=0, digest_len=77`；
+> 知乎 `chips=[人工智能, 大语言模型]`（配置的 `AI 编程` 未落成 chip → 写进 `nonpersistent_fields`，坑 686 同族）；B站草稿箱 7 个（`4336153` 新 id，未满 30）；抖音双封面 1536×1151 + 860×1148、`recovery_banner/independent_banner_check` 均 true；视频号 topic chips 由描述 `#` 自动解析 3 个；
+> 审核清单十项全 PASS、`blessing_line` 落位 4 处；`articles` 阶段在 02:51 先于 `publish` 完成，`wechat-scene-order-<issue>.json` / `zhihu-scene-order-<issue>.json` 均为 `SCENE_ORDER_OK`。
 
 > **🔴 v3.140.0 核心改进（2026-12-26 1156 期实跑：知乎图片上传半途失败要原位重放同一编辑器 / `all` 不落 capture / 视频号 4:3 卡确认按钮 / 竖封面槽被横帧预填，坑 690-694）**
 >
@@ -8977,6 +9001,20 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.141.0 (2026-12-27) — 1157 期实跑：知乎首跑 step_clear 遇编辑器未挂载崩溃 / 视频号 4:3 卡一次确认 / 代理 7897 仍在（坑 695-697）
+
+**实测数据（DATE=2026-12-27，触发 2026-12-26 23:35:00，epoch 1798299300）**
+- daily **330 帖**（队列 360，覆盖 359/360，1 条永久缺失 `3429321`，二次过滤 29）；报告 md 23,089 B / press 7,409 B / PDF 848,197 B
+- 6 场景成片 **6,996,709 B / 119.92 s / 1920×1080**，锚点 88.7564 s（ratio **0.7401**）；封面 1,750,221 B / 1,684,173 B；审核清单十项 PASS；**03:18:57 DONE**
+- 五平台 verified：公众号 `100002760` / 知乎 `2120354351956899827` / B站 `4336153` / 抖音 `v0200fg10000dco12p7og65kghem8vg0` / 视频号 `export/UzFfBgAAxNOAZGRRBiLJkszT4DCaezjlbhGuEUIzKxbpbduG1w`
+- 时间线：01:30 PDF → 01:55 content → 01:56 audit → 02:13 covers → 02:26 video → 02:51 articles/publish → 02:59 公众号 → 03:02 知乎首跑崩溃 → 03:05 重跑成功 → 03:10 B站 → 03:12 抖音 → 03:14 视频号上传 → 03:16 4:3 卡 → 03:17 capture → 03:18:44 receipt → 03:18:57 DONE
+
+**新坑（v3.141.0）**
+- **坑 695：知乎 `all` 首跑在 `[clear]` 抛 `Cannot read properties of null (reading 'focus')` 是 `/write` 页面 `div.public-DraftEditor-content` 尚未挂载；不改正文、不重建草稿，等编辑器出现后重跑一次 `all` 即通过（本期 03:02 → 03:05），两次仍 null 才查 CDP/登录态。** 派生脚本可在 `step_clear` 前加 `wait_for_selector('div.public-DraftEditor-content', timeout=30000)`。
+- **坑 696：视频号 4:3 卡「确认」一次即落盘（复现 1156）；竖封面槽回读 `810×1080 cover-img-horizontal` ≠ 已上传，必须经「编辑个人主页卡片」重传 `vertical-3-4.png` 到 540×720；AI 标注重开回读「选择视频标注」写进 `nonpersistent_fields`。**
+- **坑 697：127.0.0.1:7897 的 `lsof` 看不到 listener 但 `curl -x 7897` 返回 400 属正常（MacPacket 在 1082，别改用系统代理）；rainflow scene4 一次 `502 non-json` 由脚本 retry 成功，不是额度耗尽，不切 prism。**
+- 1157 其他：公众号 verify 走坑 547 的 edit-URL 回退后 `MP_VERIFY_OK`（digest_len 77）；知乎 chips 2 个（`AI 编程` 未落 chip → nonpersistent）；B站草稿箱 7 个；抖音双封面 1536×1151 + 860×1148；视频号 chips 3 个。
 
 ### v3.140.0 (2026-12-26) — 1156 期实跑：知乎图片半途失败原位重放 / all 不落 capture / 视频号 4:3 确认按钮与竖封面预填（坑 690-694）
 

@@ -1,12 +1,45 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.51.0
+version: 16.52.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.51.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.52.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.52.0 核心改进（2026-12-27 1157 期实跑：推理通道乱码的「假成功」attempt / 名单出现即手写永久缺失清单 / v2 派生器需手工补四类滚动点 / 巡检司可代写清单，坑 699-702）**
+>
+> 1157 期（DATE=2026-12-27，触发 2026-12-26 23:35:00，epoch 1798299300）：
+> Source A **2219** / B **592** → 队列 **360**（32h 窗口 360 / too_old 1135）→ 覆盖 **valid=359/360 errors=1**（1 条永久缺失 `3429321`，主批次 `batch_browser_7` + `retry0..7` 共 9 条同错证据，00:36 手写清单）
+> → 二次过滤 **29** → daily **330**（全含正文；`excluded_ids=30`、`gone_ids=1`）。报告 md 23,089 B / press 7,409 B / PDF 848,197 B；
+> 成片 **6,996,709 B / 119.92 s / 1920×1080**，锚点 88.7564 s（ratio **0.7401**）；封面 1,750,221 B / 1,684,173 B；审核清单十项全 PASS；**03:18:57 DONE**。
+> 五平台 verified：公众号 `100002760` / 知乎 `2120354351956899827` / B站 `4336153` / 抖音 ingest id `v0200fg10000dco12p7og65kghem8vg0` / 视频号 `export/UzFfBgAAxNOAZGRRBiLJkszT4DCaezjlbhGuEUIzKxbpbduG1w`。
+> 时间线：14:06 建 L1/L2 + 22:01/00:01 双段 L3 cron → 23:35:05 归档 → 00:15 双源落盘 / 队列 360 → 00:17–00:33 crawl 反复 `rc=1`（30 个 retry 全指向 `3429321`）→ **00:36 巡检手写清单 → 00:40 daily 330 + 下游启动**
+> → **attempt 1（00:38–00:55）推理通道乱码、`end_turn success` 退出（坑 699）** → 00:56 attempt 2 同 session 续跑 → 01:30 PDF → 01:56 audit → 02:13 covers（rainflow）→ 02:26 video → 02:51 articles/publish →
+> 03:01 公众号 → **03:02 知乎首跑 `.public-DraftEditor-content` 为 null 崩在 `step_clear` → 03:05 重跑 `all` 一次通过（坑 701）** → 03:11 B站 → 03:13 抖音 → 03:16 视频号 4:3 卡 720×540 → 03:18:57 DONE。全程无 `login_required`。
+>
+> ① **坑 699（坑 520/558 增补，本期最隐蔽）：worker 的 stream 正常收尾 `subtype: success / terminal_reason: completed / is_error: false`，但 reasoning 与 text 是一串 U+FFFD 乱码时，这是「假成功」，必须由下一 attempt 续跑。**
+> 1157 attempt 1 在 00:54 连发两个 Bash（`progress --stage report` 与读 `ai-concept-bank/concepts.json`），00:55:43 的 assistant 行是 900 字节的 `U+FFFD` 重复串（`"姉姉... wait no.\nEOF..."` 幻觉），`result` 与 `input_tokens 4786476 / output_tokens 17411` 全都跟着乱码；
+> 59 s 后 L2 起 attempt 2，**同一 session** `--resume` 从「report 还没写」继续，14 分钟写完 report、22 分钟做完全部下游 17 个 stage。
+> **判据**：`<issue>-worker-<n>-*.stream.jsonl` 末行 `result` 的 `is_error=false` 但 `result` 文本/assistant text 里 U+FFFD 成片（`l.count('\ufffd')` > 100）；`leases.job.busy=false`、目标 stage 产物缺失。
+> **处置**：**不要**清 `session_id`、**不要**改 state、**不要**手工起 worker——L2 下一 tick 会 `--resume` 同一会话并续跑；这就是坑 558「静默期」的正例。**巡检时只看 status/stage/stream 是否推进，不读答案文本判断成败。**
+>
+> ② **坑 700（坑 470/540/690 增补，巡检侧）：retry 目录出现时，巡检任务本身可以手写 `data/<issue>-permanent-gone.json`——「worker/人工」指操作者（含 L3 巡检），但必须先按 `permanent_gone()` 全部判据逐条实测。**
+> 1157 00:17–00:33 crawl 每轮 `rc=1 incomplete bodies`、`BODY COVERAGE 359/360 errors=1`，30 个 retry 文件全指向 `3429321`（同错 `empty_deleted_private_or_unloaded`、无 title）；
+> L3 巡检在 00:36 用 9 条证据（`batch_browser_7` + `retry0..7`）写清单 → 00:40 L2 自动 `DAILY VERIFIED posts=330` 并拉起下游，省掉约 1 小时 retry 空转。
+> **纪律**：只在「tick 为 IDLE/RETRY_LATER 或 job 空闲」时写清单（正在跑的 crawl 不感知，无需抢）；写前逐条核对 `date==DATE`、该 ID 恰好 1 行、无 `title`、`error==reason`，`attempts==len(attempt_files)` 且 basename；不要用最新 retry 凑数（避免把 `ERR_CONNECTION_CLOSED` 类网络错误写进清单）。
+>
+> ③ **坑 701（派生器坑 664 增补）：v2 派生器（`_derive_<issue>.py` 从上一期程序化转换）只机械滚 `transform` 表里的日期/期号/`CLAUDE` 版本，下列四处必须手工补丁 + 断言，否则会带着上期事实上线：**
+> `patch_scheduler` 的 `constants()` 要读**上一期** scheduler（PREV/OLDER/OLDEST 祝福滚动）；`old_blessing = transform(prev_prompt)` 所以 prompt 里的祝福必须用 transform **之后**的新日期字面量匹配（用 transform 前文本会 `count==0` 断言失败）；
+> `TEST_SOURCE` 里的 stale 负例（`('date','<PREV_DATE>')`/`('issue','<PREV_ISSUE>')`）不会被 `1156→1157` 机械替换；`CLAUDE` 路径若扩展在当晚升级（本期 2.1.353 → **2.1.357**，00:xx 前装好）必须三处（派生器/scheduler/`_arm`）同步。
+> 做法：先 `python3 -I /tmp/gen_derive_<issue>.py` 生成 builder（大段 `CONTRACT`/`PROBE`/`TEST_SOURCE` 用 repr 整体替换，校验锚点数量），再 build + `--check`；build 前确认 `CRAWL/CHECKPOINT` 输出中 32h 窗口为 `BASE-1d 00:05` / `CUTOFF=BASE-2d+16:05`。
+>
+> ④ **坑 702（本期观察）：`_probe_genimg_<issue>.py` 在 gated 时只输出 `GUARD <issue>`（正常），真实端点探针留到触发后由 worker 首跑自证；`python3 -I data/_derive_<issue>.py --check` 在 arm 后依旧只读 PASS，可用于每晚 22:35 前的最后一次体检。**
+>
+> ⑤ **1157 其他实测**：Source B 592（LLM 标签过滤后）属正常；`too_old=1135`、`recent-window cap 2219` 是 32h 截断位；`crawl.log` 里 `rc=1` 连续出现 8 轮属单 ID 永久缺失的正常重试，**不要因月设短暂多次 rc=1 就落 `source` block**（看覆盖数是否恒为 359/360 且同一 ID）；
+> 审核清单 15 个 PASS 含祝福落位（`blessing_line` 报告 1 次 / scene1 text+voiceover / 公众号+知乎各 1 次 / press 0）；
+> `archive.completed_at` 仍会被后续 checkpoint 重写（坑 539），抓取时长看 daily mtime（00:38）与 `crawl.log`。
 
 > **🔴 v16.51.0 核心改进（2026-12-26 1156 期实跑：网关批量 403 让 worker 长睡空转 / status 不含 worker 字段 / 压缩成功要先见 compact_output_chars 增长 / 手写 unblock 脚本 / 派生期号写死，坑 693-698）**
 >
@@ -2934,6 +2967,15 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.52.0 (2026-12-27) — 1157 期实跑：推理通道乱码的假成功 attempt / 巡检手写永久缺失清单 / v2 派生器手工滚动点（坑 699-702；ai-news-factory 侧对应坑 695-697）
+
+- 1157 实测：Source A 2219 / B 592 → 队列 360 → 覆盖 359/360（1 条永久缺失 `3429321`，`batch_browser_7` + `retry0..7` 共 9 条同错证据，00:36 巡检手写）→ 二次过滤 29 → daily 330（`excluded_ids` 30 含 gone 1）；报告 md 23,089 B / press 7,409 B / PDF 848,197 B；成片 6,996,709 B / 119.92 s / 1920×1080（锚点 88.7564 s，ratio 0.7401）；DONE 2026-12-27 03:18:57。五平台 verified：公众号 `100002760` / 知乎 `2120354351956899827` / B站 `4336153` / 抖音 ingest id `v0200fg10000dco12p7og65kghem8vg0` / 视频号 `export/UzFfBgAAxNOAZGRRBiLJkszT4DCaezjlbhGuEUIzKxbpbduG1w`。
+- **坑 699（坑 520/558 增补）**：stream 末行 `success/completed/is_error=false` 但 assistant/reasoning 是成片 `\ufffd` 乱码 = 假成功；L2 下一 tick `--resume` 同一 session 续跑即可（attempt 1 00:38–00:55 乱码退出，attempt 2 00:56–03:19 完成全部下游）。不清 session、不改 state、不手工起 worker。
+- **坑 700（坑 470/540/690 增补）**：retry 全指向同一 ID 时，L3 巡检可在 job 空闲时手写永久缺失清单（9 条同错证据），写后下一节拍自动 `DAILY VERIFIED` 并拉起下游；逐条按 `permanent_gone()` 判据核对，不拿最新 retry 凑数。
+- **坑 701**：v2 派生器只机械滚 `transform` 表；`patch_scheduler` 读上期常量、老祝福要按 transform 后日期匹配、`TEST_SOURCE` stale 负例、`CLAUDE` 三处版本（本期 2.1.357）都必须手工补丁并断言。
+- **坑 702**：gated 时 `_probe_genimg` 只输出 `GUARD` 属正常；arm 后 `_derive --check` 仍只读 PASS，可作 22:35 前最后体检。
+- 1157 其他：8 轮 `rc=1 incomplete bodies` 是单 ID 永久缺失的正常重试（覆盖恒 359/360 且同 ID），不落 `source` block；`too_old=1135` / `recent-window cap 2219` 为截断位；知乎首跑坑 701 详见 ai-news-factory v3.141.0。
 
 ### v16.51.0 (2026-12-26) — 1156 期实跑：网关批量 403 长睡空转 / status 无 worker 字段 / 压缩成功判据 / 手写 unblock 脚本（坑 693-698；ai-news-factory 侧对应坑 690-694）
 
