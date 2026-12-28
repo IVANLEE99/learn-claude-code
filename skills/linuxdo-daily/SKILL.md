@@ -1,12 +1,32 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.52.0
+version: 16.53.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.52.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.53.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.53.0 核心改进（2026-12-28 1158 期实跑：L3 单段 `*/3 * * * *` cron 可用 / 视频号真登录墙走手写 unblock / 日报样本编号不进长文 + 抖音竖封面只用 vertical，坑 703-705）**
+>
+> 1158 期（DATE=2026-12-28，触发 2026-12-27 23:35:00，epoch 1798385700）：
+> Source A **2220** / B **606** → 队列 **313** → 覆盖 **valid=313/313 errors=0**（0 永久缺失）→ 二次过滤 **30** → daily **283**（全含正文）。报告 md 20,867 B / press 7,236 B / PDF 830,158 B；
+> 成片 **6,678,788 B / 119.88 s / 1920×1080**（6 场景，锚点 scene5 85.3921 s，ratio 0.7123）；审核清单十项 PASS；**10:15:46 DONE**。
+> 五平台 verified：公众号 `100002773` / 知乎 `2120706784272855517` / B站 `4342304` / 抖音 `v0d00fg10000dcolid7og65g979ek6eg` / 视频号 `export/UzFfBgAAxNiATFJ0cxfLkszT4DCa8ony62hD5fn9YzBbWo9Yrg`。
+> 时间线：19:1x 建 L1/L2 + L3 单段 cron → 23:35 触发 → 00:03 crawl 收口（313/313，无永久缺失）→ 00:18 report → 00:26 PDF → 00:38 content/audit → 01:00 后 covers/video/articles/publish → 02:0x 公众号/知乎/B站/抖音 verified → **02:32 视频号四探针真登录墙（sticky `login_required`，16/17 stage done、无 DONE）** → 10:04 用户扫码 → 只读验收 → `data/_unblock_1158.py` 清 block → L2 自动续跑只补 `upload_channels` → 10:15:46 DONE。
+>
+> ① **坑 703（坑 698 增补，巡检侧）：视频号真实登录墙期间，L3 每 3 分钟 tick 会把整份 `status()`（~75 KB，含完整 block 证据与 17 个 stage）打到 stdout。** 1158 02:32 四探针全落 `login.html`（`shadow_nodes=454, editable=0`，二维码页保留），同 profile 其它四平台均已 verified（可排除 profile 级失效）。
+> **处置**：block 期间只读摘要（`status` + `stages` 中 `upload_channels` 是否唯一 pending），**不要**每轮打印全量 JSON、不要清 block/重建 profile/另起 worker。用户扫码后顺序固定：① 只读验收（wechat token 三角 + `/platform/post/create` 的 wujie `shadow editable>0 / shadow_nodes>20 / child_editable>0 / login_redirect=false`）→ ② 本期手写 `data/_unblock_<issue>.py` 经 `Controller.mutate` 清 block、状态置 `interrupted`、把 `<issue>-BLOCKED.json` 改名 `.cleared-<ts>-<rand>.json` → ③ 首个 tick 若返回 `SKIP owned job/child still active` 即 L2 已自动续跑，**不要**再 arm 或手起 worker。
+>
+> ② **坑 704（用户指令，1158 期新增两条内容口径；已同步进 prompts §4/§5/§6 与 ai-news-factory §10.1/§10.3）：**
+> (a) **公众号与知乎正文不出现「原帖 + 编号」**：日报里的 `（样本浏览 4.4k；样本 3436896）` 与要点 `样本：<id>` 只作报告/press 用；两篇长文落盘后 `grep -nE '原帖|样本|#?[0-9]{7}\b'` 必须零命中，可信度只写档位词。
+> (b) **抖音竖封面槽只用 `vertical-3-4.png`**：禁止横图或视频帧顶替，capture `covers[1]` 必须 `nh > nw`（1158 实测 `covers=[{1536,1151},{862,1151}]`）。
+>
+> ③ **坑 705（派生器 v3 模板，1158 新写法）：从上一期 builder 程序化生成 `_derive_<issue>.py` 时，`PAYLOAD` 冻结字面量（CONTRACT/OPERATOR_RULES/PROMPT_TEXT/源文件 sha256）是唯一允许带旧期字面量的位置，正文一律用 `__PREV_*__` 占位符。**
+> 踩点：① 模板 `transform()` 里**不能**放 `'1157-crawl.log'` 这类路径键，否则新 scheduler 找不到自己的日志；② CONTRACT 若用变量拼接，外层 `replace('PREV_DATE: DATE')` 会改坏键名，必须整段字面量；③ `MANIFEST = DATA / '_' + ISSUE + ...` 在 Path 上要加括号；④ `check()` 里 `PREV_DATE not in text` 要允许 `GUARD <issue>: waiting for <PREV_DATE> 23:35:00`、trigger ISO 与 `Historical <prev>` 的「report date <PREV_DATE>」；⑤ 上一期 `PREV_BLESSING` 常量没滚动时，用上一期**报告开头真实祝福句**滚动（1157 就是这种情况）。
+>
+> ④ **1158 其他实测**：L3 单段 durable cron `*/3 * * * *` + prompt 只跑 `bash data/_l3_tick_<issue>.sh` 可完整覆盖「每 3 分钟检查、在跑就跳过、中断就续跑」；预触发 tick 恒 `WAIT` 零写入；`data/_unblock_<issue>.py` 需每期手写（坑 698）；`crawl.log` 终端 313/313 零错误，**没有**永久缺失清单；公众号 `100002773`、知乎 chips 人工智能/开源项目（配置的 AI Agent 未落成 chip）、B站 4342304、抖音 `covers` 竖槽 862×1151。
 
 > **🔴 v16.52.0 核心改进（2026-12-27 1157 期实跑：推理通道乱码的「假成功」attempt / 名单出现即手写永久缺失清单 / v2 派生器需手工补四类滚动点 / 巡检司可代写清单，坑 699-702）**
 >
