@@ -443,6 +443,8 @@ changed = [k for k in cf if (k not in pf) or str(cf[k]) != str(pf[k])]
 | **公众号标题** | `mp_*_run.py` 的 `title` 步 | `#title.value == publish.json.title` 逐字相等 | 后台草稿显示「无标题」，`title_ok` 恒假 |
 | **视频号 hashtag 行** | `platform.channels.description` 末尾 | 与 `platform.douyin.description` 同样以 `#今日羊报AI #AI日报 …` 结尾 | 两个平台描述形态不一致（用户直接点名要统一） |
 | **知乎 topics** | `platform.zhihu.topics`（**整段都不能缺**） | 2–4 个，且 `zhihu_upload.py topics` 步回读 chips 后 `missing == []` | 话题只能靠平台按正文自动带 1–2 个，等于没管 |
+| **B站 tags（v3.143.0，用户 2026-12-29 点名）** | `platform.bilibili.tags`（**整段都不能缺**） | 非空数组、首项 = 品牌 tag（日报 `今日羊报AI` / 周报 `羊报AI周刊` / 月报 `羊报AI月报`）、第二项 `AI日报`/`AI周报`/`AI月报`，3–10 个不重复；上传后回读 chips 含品牌 tag | 1159 实测：`bilibili` 段没写 `tags`，`bili_upload` 回落脚本内默认表 → 标签 `['AI','人工智能','AI 安全',…]` 不含品牌 tag，流水线仍 verified（坑 706） |
+| **公众号/知乎正文无「原帖+编号」（v3.143.0，用户 2026-12-29 第三次点名）** | 两篇长文 md | `grep -nE '原帖\|样本\|#?[0-9]{7}\b'` 零命中（真实数字如价格/型号/年份除外） | 用户明确不要；1159 两篇已零命中，可作正例 |
 
 自检片段：
 
@@ -460,6 +462,13 @@ assert ch_tags == dy_tags, f'channels/douyin hashtag 不一致: {ch_tags} vs {dy
 zh = pub['platform'].get('zhihu') or {}
 assert zh.get('topics'), 'platform.zhihu.topics 缺失（v3.82.0）'
 assert 2 <= len(zh['topics']) <= 4, f'话题数应 2-4: {zh["topics"]}'
+
+# ④ B站 tags 必须含品牌 tag（v3.143.0，1159 坑 706）
+bl = pub['platform'].get('bilibili') or {}
+btags = bl.get('tags') or []
+brand = {'daily': '今日羊报AI', 'weekly': '羊报AI周刊', 'monthly': '羊报AI月报'}[REPORT_MODE]
+assert btags and btags[0] == brand, f'bilibili.tags 首项必须是 {brand}: {btags}'
+assert 3 <= len(btags) <= 10 and len(set(btags)) == len(btags), btags
 ```
 
 ---
@@ -673,8 +682,8 @@ touch data/logs/<issue>-DONE
 | 4 | `publish.json platform.wechat.collection` | 日报 `今日羊报 AI` / 周报 `羊报AI周刊` / 月报 `羊报AI月报` |
 | 5 | `publish.json platform.zhihu.column` | 同上（周报/月报不要沿用日更专栏） |
 | 6 | `publish.json platform.wechat.digest` | 非空、≤120 字、内容完整（不是截断） |
-| 7 | B站脚本 | 目标名读字段；保存后回读当前合集文本 == 目标 |
-| 8 | 抖音脚本 | 目标名读字段；回读「添加合集」段 == 目标；**竖封面默认不拖缩放滑块** |
+| 7 | B站脚本 | 目标名读字段；保存后回读当前合集文本 == 目标；**`TAGS` 读 `platform.bilibili.tags`，品牌 tag `今日羊报AI` 必须在 chips 里（v3.143.0）** |
+| 8 | 抖音脚本 | 目标名读字段；回读「添加合集」段 == 目标；**竖封面默认不拖缩放滑块；封面弹窗查询必须 null-guard（v3.143.0 坑 707）** |
 | 9 | 视频号脚本 | 目标名读字段；回读 `.post-album-display` == 目标 |
 | 10 | 公众号脚本 | 目标名读字段；回读 `.js_article_tags_content` == 目标；digest 步回读 `value === digest` |
 | 11 | 知乎脚本 | 目标名读字段；回读 radio `checked` + combo 文本双证 |

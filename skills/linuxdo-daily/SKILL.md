@@ -1,12 +1,31 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.53.0
+version: 16.54.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.53.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.54.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.54.0 核心改进（2026-12-29 1159 期实跑：L3 巡检在分类器故障期手写永久缺失清单解锁 / 用户三条长期口径（含 B站标签必含「今日羊报AI」）/ 派生器 v3 对 1158 哑脚本的识别与修复，坑 706-708）**
+>
+> 1159 期（DATE=2026-12-29，触发 2026-12-28 23:35:00，epoch 1798472100）：
+> Source A **2127** / B **578** → 队列 **439** → 覆盖 **valid=438/439 errors=1**（1 条永久缺失 `3440055`，`batch_browser_16` + `retry0..7` 共 9 条同 `empty_deleted_private_or_unloaded` 证据，01:38 由 L3 巡检手写清单）→ 二次过滤 **42** → daily **396**（全含正文；`excluded_ids=43`、`gone_ids=[3440055]`）。报告 md 25,886 B / press 7,241 B / PDF 893,362 B；
+> 成片 **6,782,114 B / 119.84 s / 1920×1080**（6 场景，锚点 86.0471 s，ratio 0.718）；审核清单十项 PASS（`check-derived-content.py` RESULT: OK）；**02:34:37 DONE**。
+> 五平台 verified：公众号 `100002796` / 知乎 `2121065970538173796` / B站 `4348683` / 抖音 `v0d00fg10000dcpahq7og65qmvo89obg` / 视频号 `export/UzFfBgAAxKiBLCZnXGfKkszT4DCaYRpL1x3l-4R3ZGABCNjHKA`。
+> 时间线：16:50 arm L1/L2（pid 86410 / 86415）+ caffeinate → 17:13 建 L3 durable cron `d4ef9a3d` → 23:35 触发 → 00:39 抓取在 `3440055` 上反复 `rc=1` → **01:38 L3 巡检手写永久缺失清单 → 同 tick `START downstream`** → 01:46 report/press/pdf → 01:50 content → 01:55 audit/covers → 01:58 video → 02:00 articles/publish → 02:09 公众号 → 02:14 知乎（02:18 补 scene5）→ 02:21 B站 → 02:27 抖音续跑 → 02:30 视频号 → **02:34:37 DONE**，L3 cron 由巡检自行 CronDelete。
+>
+> ① **坑 706（上传侧，B站，用户 2026-12-29 点名）：`publish.platform.bilibili` 缺 `tags` 字段时，`bili_upload` 回落到脚本内硬编码默认表，B站标签静默缺品牌 tag `今日羊报AI`。**
+> 1159 capture 只有 `['AI','人工智能','AI 安全','Gemini','评测方法论']`；生成器 `_articles_1159.py` 的 bilibili 段只写了 `title/description/category/issue_words`。交付侧规则见 ai-news-factory §10.2 / §11.7（publish 必写 `tags` 且首项品牌 tag，上传脚本禁止默认表兜底）——linuxdo-daily 侧要求日报交付说明里**列出五平台字段完整性**，不能只报「五平台 verified」。
+>
+> ② **坑 707（上传侧，抖音）：`douyin_e2e` 竖封面弹窗查询 null 崩溃后，必须同会话续跑而不是重开草稿。** 详见 ai-news-factory v3.143.0 §14.6；本 skill 侧只记录「上游 worker 自行写 `douyin_resume_<issue>.py` 接管同一编辑会话」这一处置是正例。
+>
+> ③ **坑 708（用户口径第三次点名 + L3 巡检行为）：用户 2026-12-29 明确「1、公众号和知乎 稿子不要出现 原帖+id；2、抖音的竖封面使用 vertical 的封面图；3、b站标签记得有 今日羊报AI」——三条全部长期有效，并已落进 ai-news-factory v3.143.0 的 §10.2/§10.3/§11.7/§14.6 与 `templates/check-derived-content.py` 硬门禁。**
+> 1159 实测：两篇长文 `grep -nE '原帖|样本|#?[0-9]{7}\b'` 零命中（正例）；抖音 `covers=[{1536,1151},{860,1148}]`（竖槽 `nh>nw`）；B站 tags 缺品牌 tag（反例 → 坑 706）。
+>
+> ④ **1159 建设与巡检实测**：`_derive_1159.py` 从 1158 源单遍替换，**发现 1158 的 `_test_scene_order_1158.py` / `_probe_genimg_1158.py` 被误写成「整份脚本作为一个单引号字符串字面量」的哑文件**（`ast.parse` 通过、但导入了 `_scheduler_1157`），1159 从 1157 有效版本重建，`--check` 里 9 个 unittest 真跑通过；`_derive_scripts_1159.py` 派生 22 个制作脚本时手工修了 `zhihu_upload` 的窗口串与上期稿件路径（`2026-12-27 16:05` / `zhihu-article-2026-12-28.md`）。
+> L3 单段 durable cron（`*/3 * * * *`）在分类器故障期多轮被拦，但**恢复后的 tick 仍能完成手写清单 → 解锁 → 下游自愈**；DONE 后巡检自行 CronDelete，是本期的标准收口。
 
 > **🔴 v16.53.0 核心改进（2026-12-28 1158 期实跑：L3 单段 `*/3 * * * *` cron 可用 / 视频号真登录墙走手写 unblock / 日报样本编号不进长文 + 抖音竖封面只用 vertical，坑 703-705）**
 >
@@ -2872,6 +2891,18 @@ Typst 特殊字符转义规则与日报一致（`$` → `\$`、`#` → `\#`、�
 
 ## 注意事项
 
+### 🔴 用户长期内容口径（2026-12-29 第三次点名，三条常年有效）
+
+> 用户原话：「1、公众号和知乎 稿子不要出现 原帖+id；2、抖音的竖封面使用 vertical 的封面图；3、b站标签记得有 今日羊报AI」
+
+| # | 口径 | 判据（交付前自检） | 落点 |
+|---|---|---|---|
+| 1 | 公众号 / 知乎长文不出现「原帖 + 编号」 | 两篇 md `grep -nE '原帖\|样本\|#?[0-9]{7}\b'` 零命中；`check-derived-content.py` 已内置硬门禁（v3.143.0） | ai-news-factory §10.3 |
+| 2 | 抖音竖封面槽只用 `vertical-3-4.png` | capture `covers[1].nh > covers[1].nw`，回读 `[0]` 横 / `[1]` 竖两槽的实图尺寸 | ai-news-factory §10.1 / §14.6 |
+| 3 | B站标签必须含 `今日羊报AI`（周报 `羊报AI周刊` / 月报 `羊报AI月报`） | `publish.platform.bilibili.tags` 首项 = 品牌 tag，且上传后回读 chips 含它；**禁止** `bili_upload` 用 `or [默认表]` 兜底 | ai-news-factory §10.2 / §11.7 / `templates/derive-checklist.md` §4c |
+
+**日报交付说明（给用户汇报）必须包含五平台字段完整性**，不能只写「五平台 verified」：B站 tags 列表、抖音 `covers` 两槽尺寸、公众号/知乎正文的「原帖/编号」零命中结果，逐项写出来。1159 的 B站 tags 缺品牌 tag 就是「verified 但字段不全」的实例（坑 706）。
+
 ### 浏览器与抓取
 - **固定 cwd**：先 `cd /Users/youngsdream/Documents/learn-claude-code`（v15.2）
 - **必须使用浏览器逐帖浏览**：`browser_navigate` / `browser_run_code_unsafe` 打开帖子页面，不能用 fetch API
@@ -2987,6 +3018,16 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.54.0 (2026-12-29) — 1159 期实跑：L3 巡检手写永久缺失清单解锁 / 用户三条长期口径 / 派生器识别 1158 哑脚本（坑 706-708；ai-news-factory 侧对应 v3.143.0）
+
+- 1159 实测：Source A 2127 / B 578 → 队列 439 → 覆盖 438/439（1 条永久缺失 `3440055`，`batch_browser_16` + `retry0..7` 共 9 条同 `empty_deleted_private_or_unloaded` 证据，01:38 巡检手写）→ 二次过滤 42（`excluded_ids` 43 含 gone 1）→ daily 396；报告 md 25,886 B / press 7,241 B / PDF 893,362 B（7 页）；成片 6,782,114 B / 119.84 s；**02:34:37 DONE**。
+- **坑 706（上传侧，B站）**：`publish.platform.bilibili` 缺 `tags` → `bili_upload` 回落默认表 `['AI','人工智能','AI 安全','Gemini','评测方法论']`，品牌 tag `今日羊报AI` 静默缺失；用户点名要求补。publish 必写 `tags`（首项品牌 tag），上传脚本禁止默认表兜底，回读 chips 断言；详见 ai-news-factory v3.143.0。
+- **坑 707（上传侧，抖音）**：`douyin_e2e` 竖封面弹窗 `.modal-ExKlcK` 为 null 时 `.querySelectorAll` 抛 TypeError 死在未暂存阶段；同会话 `douyin_resume_<issue>.py` 续跑（显式 `vertical-3-4.png`，回读 860×1148）是正例，不新开草稿。
+- **坑 708（用户口径 + 交付说明）**：用户 2026-12-29 第三次点名三条（公众号/知乎无「原帖+id」、抖音竖封面用 vertical、B站标签含 `今日羊报AI`），三条长期有效并已做硬门禁；日报交付说明必须逐项写五平台字段完整性，不能只报「五平台 verified」。
+- 1159 其他：L3 单段 durable cron 在分类器故障期多轮被拦，恢复后仍完成「手写清单 → 解锁 → 下游自愈」，DONE 后巡检自行 CronDelete；1158 的 `_test_scene_order_1158.py` / `_probe_genimg_1158.py` 是「整份脚本被写成字符串字面量」的哑文件，派生时要从 1157 有效版本重建并让 `--check` 真跑 unittest；`_derive_scripts_<issue>.py` 要手修 `zhihu_upload` 的窗口串与上期稿件路径。
+
+### v16.53.0 (2026-12-28) — 1158 期实跑：L3 单段 cron / 视频号真登录墙手写 unblock / 日报样本编号不进长文 + 抖音竖封面只用 vertical（坑 703-705 / 704a-b）
 
 ### v16.52.0 (2026-12-27) — 1157 期实跑：推理通道乱码的假成功 attempt / 巡检手写永久缺失清单 / v2 派生器手工滚动点（坑 699-702；ai-news-factory 侧对应坑 695-697）
 
