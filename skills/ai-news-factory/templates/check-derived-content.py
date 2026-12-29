@@ -6,6 +6,9 @@
 
   ① 串期：派生出来的脚本/口播/图片 prompt/公众号 sections 还是上一期的事件（只换了日期）。
   ② 日期形态漏改：派生器只替换了 `2026-11-10` 与 `1110`，漏掉 `11月10日` / `2026, 11, 10,` / `__wx1110`。
+  ③ 用户口径（v3.143.0 / 1159 实测）：公众号与知乎正文不得出现「原帖 / 样本 + 编号」——
+     `原帖 3436896`、`样本：<id>`、`#3436896`、裸 7 位帖子 ID 一律算违规（报告/press 不受限）。
+     本项是**硬失败**，不是 warning；写稿时用「一条 7.0k 浏览的转载帖」这类档位词代替。
 
 用法：
     python3 check-derived-content.py --date 2026-11-10
@@ -268,7 +271,27 @@ def main() -> int:
                 else:
                     warnings.append(f'[{layer}] 孤立的英文专名（请人工确认是否合法）：{orphans[:12]}')
 
-    # ---------- 5. 锚点必须有资格（ready + narrator + reviewed + 台词逐字） ----------
+    # ---------- 5. 公众号 / 知乎正文：禁止「原帖 / 样本 + 编号」（v3.143.0，用户 2026-12-29） ----------
+    # 口径（v3.143.0）：只拦截「编号作为帖子引用」的写法，不误伤真实价格（如「六万元」无阿拉伯数字）与
+    # 版本号（6.2 / 5.4）。裸 ID 只在带「原帖 / 样本 / 帖 / #」等引用语境时才算违规。
+    ARTICLE_ID_RE = re.compile(r'(?<![\d.])\d{7,}(?![\d])')
+    REF_WORDS = ('原帖', '样本', '帖', '#')
+    for art in sorted(D.glob('*-article-*.md')):
+        text = art.read_text(encoding='utf-8')
+        hits = []
+        for tok in ('原帖', '样本'):
+            for m in re.finditer(tok, text):
+                hits.append(text[max(0, m.start() - 12):m.end() + 24].replace('\n', ' '))
+        for m in ARTICLE_ID_RE.finditer(text):
+            ctx = text[max(0, m.start() - 20):m.end() + 10]
+            if any(w in ctx for w in REF_WORDS):
+                hits.append(ctx.replace('\n', ' '))
+        if hits:
+            problems.append(f'[{art.name}] 出现「原帖/样本 + 编号」写法（用户 2026-12-29 硬口径）：{hits[:3]}')
+        else:
+            print(f'✅ {art.name} 无「原帖 / 样本 + 编号」')
+
+    # ---------- 6. 锚点必须有资格（ready + narrator + reviewed + 台词逐字） ----------
     bank_path = ROOT / 'ai-concept-bank' / 'concepts.json'
     if bank_path.exists() and 'voiceover' in layers:
         bank = load_json(bank_path)
@@ -304,7 +327,7 @@ def main() -> int:
         else:
             warnings.append('脚本里找不到「### 场景N（专业锚点·XXX）」标题')
 
-    # ---------- 6. 汇总 ----------
+    # ---------- 7. 汇总 ----------
     print()
     if warnings:
         print(f'⚠️  疑似问题 {len(warnings)} 条：')

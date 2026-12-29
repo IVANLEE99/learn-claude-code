@@ -1,12 +1,30 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.142.0
+version: 3.143.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.142.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.143.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.143.0 核心改进（2026-12-29 1159 期：用户三条长期口径 + B站 tags 必含「今日羊报AI」+ 知乎/抖音两个新失败形态，坑 706-708）**
+>
+> ① **用户 2026-12-29 三条长期口径（延续 1158 两条，全部升级为硬门禁）：**
+> (a) **公众号与知乎正文不出现「原帖 / 样本 + 编号」**——1159 两篇长文已零命中（`grep -nE '原帖|样本|#?[0-9]{7}\b'` 空）；写稿时可信度只写档位词，报告/press 里的 `（样本浏览 …；样本 <id>）` 只作素材，见 §10.3。
+> (b) **抖音竖封面槽只用 `vertical-3-4.png`**——1159 首次 e2e 在竖封面弹窗崩溃后，续跑显式上传 `vertical-3-4.png`，回读 `covers=[{1536,1151},{860,1148}]`（`nh > nw`）；见 §10.1 / §14.6。
+> (c) **B 站标签必须含 `今日羊报AI`（本期用户新增）**——1159 B站 capture `tags=['AI','人工智能','AI 安全','Gemini','评测方法论']` 不含品牌 tag，用户点名；`platform.bilibili.tags` 之前根本没有该字段，`bili_upload` 回落到硬编码默认表。见 §11.7。
+>
+> ② **坑 706（上传侧，B站）：`publish.platform.bilibili` 缺 `tags` 字段时，上传脚本会回落到脚本内硬编码默认表，B站标签静默缺品牌 tag。**
+> 1159 的 `_articles_<issue>.py` 只写 `title/description/category/issue_words`，`bili_upload_<issue>.py` 的 `TAGS = pub['platform']['bilibili'].get('tags') or ['AI','人工智能',…]` 于是用了默认表；日志 `chips now: [...]` 与 capture 一致，流水线照常 verified。
+> **判据**：`publish.json → platform.bilibili.tags` 必须是非空数组且首项为品牌 tag（见模式映射表「tags 首 tag」）；`bili_upload` 禁止用 `or [默认表]` 兜底品牌 tag——缺字段直接 `Refusal`/断言失败，改由 publish 生成器补字段。
+>
+> ③ **坑 707（抖音）：`douyin_e2e` 在竖封面弹窗里 `document.querySelector('.modal-ExKlcK')` 为 null 时直接 `.querySelectorAll()` 抛 `TypeError`，脚本死在「尚未暂存」阶段。**
+> 1159 日志：`[dy] v leaf (title): {'text': '选择封面'}` → `Page.evaluate: TypeError: Cannot read properties of null (reading 'querySelectorAll')`（`data/logs/1159-douyin-e2e.log`）。
+> **处置**：① 弹窗查询一律 null-guard（`const m = ...; if (!m) return 'no-modal';`），`点击完成` 前先重查弹窗；② 若已死在封面步（未暂存），写一个 `douyin_resume_<issue>.py` 接管**同一个编辑会话**：重开 live 标签 → 悬停竖槽 `[1]` → 「编辑封面」→ 显式传 `vertical-3-4.png` → 等槽位回读 `nh > nw` → 暂存#1 → 继续编辑回读 `vids>=1` → 暂存#2 → 新标签只读横幅；③ **不要新开第二份草稿**（1159 续跑后草稿仍只有 1 份，`DOUYIN_CAPTURE_OK v0d00…`）。
+>
+> ④ **坑 708（知乎）：定点补图一次成功，但正文 https 总数会停在 `len(scenes)+1` 的上限以下与 capture 更新点之间，必须重跑 capture 再 checkpoint。**
+> 1159 09:47 首次 capture `body_img_blocks=5 < scenes=6`（scene5「专业锚点：评测方法论」整块缺失，`https=6`）→ `zhihu_repair_<issue>.py` 在「才能帮助选择模型」段末置光标 → Enter → 同一 `input[type=file][accept*="image/webp"]` 补 `scene5.jpg`，回读 `count 5→6`、`https 6→7`，修复证据单独写 `evidence/zhihu-image-repair-<issue>.json`（**不覆盖已 pin 的 capture**）→ 重跑 capture 得 `{real_imgs:6, https:7, body_img_blocks:6, chips:['人工智能','Gemini']}` 才 checkpoint。视频卡 poster 计数规则见坑 577/663。
 
 > **🔴 v3.142.0 核心改进（2026-12-28 1158 期：用户两条内容口径 + 一次真登录墙，坑 703-704）**
 >
@@ -2080,7 +2098,7 @@ version: 3.142.0
 
 | 平台 | 存草稿操作 | 成功判据（**点击回执不算数**） |
 |------|-----------|------------------------|
-| B站 | 点击 `span.submit-draft`（文案「存草稿」，**不是** `button`；0917 坑 200） | URL 跳到 `upload-manager/article?group=draft`，且草稿箱标题匹配。**🔴 v3.75.0 补（坑 351）：标签缺失只记录、不阻断——把 `assert not missing` 改成 log + 写进 checklist；分区/标题/封面/简介/合集/声明才允许 assert 停链。SKILL 早就这么写，但派生模板没同步，1031 因此白扔一次 29MB 上传后的全部后续步骤** |
+| B站 | 点击 `span.submit-draft`（文案「存草稿」，**不是** `button`；0917 坑 200） | URL 跳到 `upload-manager/article?group=draft`，且草稿箱标题匹配。**🔴 v3.143.0（坑 706）：标签 chips 必须含品牌 tag `今日羊报AI`（周报/月报换品牌），`TAGS` 读 `platform.bilibili.tags`、禁止默认表兜底**；其余标签按 v3.75.0 坑 351 只记录缺失、不阻断——把 `assets`ert not missing` 改成 log + 写进 checklist；分区/标题/封面/简介/合集/声明才允许 assert 停链。SKILL 早就这么写，但派生模板没同步，1031 因此白扔一次 29MB 上传后的全部后续步骤** |
 | 抖音 | 点击「暂存离开」；**必须**双信号验收 + 同标签恢复回读后再暂存一次（v3.61.0 坑 295：新开标签点「继续编辑」会毁稿）。**若恢复后发现视频丢失（坑 323），在该草稿页内按 `accept` 含 `video` 挑 `input[type=file]`（本期实测索引 1，索引 0 是封面图的 image/*）重新 `set_input_files` 上传，再暂存** | **① 按钮消失 且「继续编辑」横幅出现；② 恢复后 `videos >= 1`（v3.68.0 坑 323：双信号不是充分条件——横幅在、字段全，视频仍可能没落库）；③ 标题回读一致**。**🔴 v3.75.0 补（坑 349）：判定必须在「恢复后的回读页」完成并当场留存，禁止在任何跳转之后复判——第二次「暂存离开」后页面会跳回发布页，此时 `cover slots []`/`vids=0` 会把已建成的草稿读成失败（1031 实测 `DY_E2E_FAILED` 为假阴性）** |
 | 视频号 | 点击「保存草稿」按钮；**描述末尾必须像抖音一样带 `#今日羊报AI #AI日报 …` hashtag 行（v3.82.0）**——**点击前必须 `document.elementFromPoint` 自证落点是它**（v3.67.0 坑 317：它与「手机预览」「发表」水平相邻、间距仅 16px、无二次确认，1028 期因 stale 坐标误点「发表」，内容直接公开） | **`post/draftListManager` 草稿计数 +1 且目标短标题出现**（v3.65.0 坑 308：点击成功≠落库，本期实测点击后计数仍是 4）。**另：视频标注不在草稿里保存（坑 318），验收时不要拿它当落库判据**。**🔴 v3.75.0 补硬判据（坑 348）：只看「条目出现在哪个列表」不够——必须查卡片的操作按钮集。草稿卡 `post-draft-item` 只有 `编辑/删除`；已发表卡 `post-feed-item` 才有 `复制视频ID/视频ID/可见权限/评论管理/分享`。两侧时间戳选择器不同（草稿 `.post-time .time-label` vs 发表 `.center-info .time-label`），选错就得到空集，会被误读成「没有草稿」** |
 | 公众号 | 点击「保存为草稿」按钮 | URL 出现 `appmsgid=`，且 `bodyLen` / 占位符数 / 封面 `hasQpic` / **合集 `.js_article_tags_content`** 回读一致（v3.66.0 坑 310：合集**不能**用 `body.innerText` 子串判，正文页脚恒含合集名）；**v3.84.0：必须同时回读作者 `input[placeholder="请输入作者"]` 的 `value` == 当期作者（日报「今日羊报AI」/ 周报「羊报AI周刊」/ 月报「羊报AI月报」，`author_ok`，≤8 字）——只验标题不验作者不算通过** |
@@ -2329,6 +2347,7 @@ CDP 调用返回 `{}`（看起来成功）但 `input.files.length` **恒为 0**�
 | 日期字段 | `YYYY-MM-DD` | `MM-DD~MM-DD` | `YYYY-MM` |
 | tags 首 tag | `今日羊报AI` | `羊报AI周刊` | `羊报AI月报` |
 | tags 主题 tag | `AI日报` | `AI周报` | `AI月报` / `AI月度盘点` |
+| **B站标签（`platform.bilibili.tags`）** | **必填数组，首项 `今日羊报AI`，第二项 `AI日报`，再跟 2–4 个本期主线词** | 首项 `羊报AI周刊` / 次项 `AI周报` | 首项 `羊报AI月报` / 次项 `AI月报` |
 | 封面品牌名 | `今日羊报 AI` | `羊报AI周刊` | `羊报AI月报` |
 | 封面日期字段 | `{YYYY-MM-DD}` | `{YYYY-MM-DD} ~ {YYYY-MM-DD}` | `{YYYY-MM}` |
 | 视频渲染文件名 | `【{YYYY-MM-DD}】{核心标题}… \| 今日羊报AI.mp4` | `【{MM-DD~MM-DD}】{核心标题}… \| 羊报AI周刊.mp4` | `【{YYYY-MM}】{核心标题}… \| 羊报AI月报.mp4` |
@@ -4052,6 +4071,9 @@ ls -la "/Users/youngsdream/Documents/learn-claude-code/news-pipeline/{对应目�
 - 日期字段按模式映射表；日期单独一行且水平居中
 - 生成后 `Read` PNG 对照 `cover-prompt.md` 验收清单，缺一项重出
 
+> **🔴 v3.143.0 用户指令（2026-12-29，1159 期，延续 1158）：抖音竖封面槽**只**认 `vertical-3-4.png`，且 capture 必须同时给出两个槽位的实图尺寸。**
+> 1159 首次 e2e 在竖封面弹窗内 `.modal-ExKlcK` 为 null 处崩掉（坑 707），续跑脚本接管同一编辑会话、显式 `set_input_files` `vertical-3-4.png`，槽位回读 `[{'nw':1536,'nh':1151},{'nw':860,'nh':1148}]` —— `covers[1].nh > covers[1].nw` 且 ≈3:4 才算落库；横帧 `1536×1151` 或 `1920×1080` 视频帧预填一律不算。capture 的 `covers` 必须是**两个槽位**的数组（缺 `covers[1]` 即视为未验证竖封面），不要只记录文件尺寸。
+
 **🔴 v3.13.0 封面铁律仍有效（视频号 2026-07-26 限流教训）**：
 - 🚫 **禁止**写实真人主播 / news anchor / 假新闻脸出镜
 - ✅ 海报风本身无人像、无照片、无插画，已满足该铁律
@@ -4073,7 +4095,7 @@ ls -la "/Users/youngsdream/Documents/learn-claude-code/news-pipeline/{对应目�
       "title": "【YYYY-MM-DD】{核心标题}｜{N}条重磅AI新闻一次看完 | 今日羊报AI",
       "partition": "人工智能",
       "collection": "今日羊报 AI",
-      "tags": ["今日羊报AI", "AI日报", "..."],
+      "tags": ["今日羊报AI", "AI日报", "...本期主线词"],
       "description": "B站简介，含 hashtag\n\n🔴 注意：简介中数字不能太多（会被检测为违规推广），版本号简化，数字用中文替代"
     },
     "douyin": {
@@ -4107,6 +4129,18 @@ ls -la "/Users/youngsdream/Documents/learn-claude-code/news-pipeline/{对应目�
   }
 }
 ```
+
+> **🔴 v3.143.0 用户指令（2026-12-29，1159 期）：`platform.bilibili.tags` 必填，且首项必须是品牌 tag `今日羊报AI`（周报 `羊报AI周刊` / 月报 `羊报AI月报`），第二项 `AI日报`（周报 `AI周报` / 月报 `AI月报`），其后 2–4 个本期主线词。**
+> 依据：1159 B站 capture 只有 `['AI','人工智能','AI 安全','Gemini','评测方法论']`——`publish.platform.bilibili` 根本没写 `tags` 字段，`bili_upload_<issue>.py` 用 `or [...]` 落到脚本内默认表，用户点名「B站标签记得有 今日羊报AI」。
+> 生成器自检（publish 阶段硬断言；缺字段即失败，不要靠上传脚本兜底）：
+> ```python
+> bl = pub['platform']['bilibili']
+> tags = bl.get('tags') or []
+> brand = {'daily': '今日羊报AI', 'weekly': '羊报AI周刊', 'monthly': '羊报AI月报'}[REPORT_MODE]
+> assert tags and tags[0] == brand, f'bilibili.tags 首项必须是 {brand}: {tags}'
+> assert 3 <= len(tags) <= 10 and len(set(tags)) == len(tags), tags
+> ```
+> 上传脚本侧：`TAGS = pub['platform']['bilibili']['tags']`（**不许** `or [硬编码默认表]`）；capture 的 `tags` 回读后必须 `'today-brand' in chips`，否则在 review checklist 的 B站行如实记录 missing（B站单 tag 可被平台拒收，见 §11.7 坑 219——但品牌 tag 被拒才可降级，不能静默缺字段）。
 
 **月报模式 publish.json 变体**（`REPORT_MODE=monthly` 时使用）：
 - `title`：`【YYYY-MM】{核心标题}… | 羊报AI月报`
@@ -4157,6 +4191,16 @@ ls -la "/Users/youngsdream/Documents/learn-claude-code/news-pipeline/{对应目�
 
 > **🔴 v3.142.0 用户指令（2026-12-28，1158 期）：公众号与知乎正文一律不出现「原帖 + 编号」。**上游日报里每条事件末尾的 `（样本浏览 4.4k；样本 3436896）`、要点段里的 `样本：<id>` 只是写稿素材，**禁止原样搬进两篇长文**；可信度只需以「社区实测 / 媒体报道」等档位词说明，不附帖子编号、不附任何变体（`原帖 3436896`、`样本 3436896`、`帖 3436896`、`#3436896` 一律算违规）。
 > 落盘后自检：`grep -nE '原帖|样本|#?[0-9]{7}\b' <公众号稿> <知乎稿>` 必须零命中（除正文引用的真实数字如价格/型号/年份）；命中即原地改写该句再存草稿，**不要**为了过检把编号换成别的编号。报告与 press 不受此限。
+
+> **🔴 v3.143.0 用户指令（2026-12-29，1159 期，延续 1158 / 坑 704a）：公众号与知乎正文一律不出现「原帖 + 编号」，写稿时就不要留编号钩子。**
+> 1159 两篇长文落盘后实测 `grep -nE '原帖|样本|#?[0-9]{7}\b'` **零命中**——正确做法是在 `_articles_<issue>.py` 写稿时只引用「一条 7.0k 浏览的转载帖」「官方公告」这类档位词 + 事件描述，不把报告里的 `（样本浏览 7.0k；样本 3440625）` 搬进长文。生成器要自带断言（1159 的实现）：
+> ```python
+> for tok in ('原帖', '样本', '3436896'):
+>     assert tok not in wx and tok not in zh, tok
+> for wx_text in (wx, zh):
+>     assert not re.search(r'#[0-9]{7,}\b', wx_text), 'post id leaked'
+> ```
+> 只允许真实数字（价格 / 型号 / 年份 / 版本号）留在正文；报告与 press 不受此限。
 
 从视频脚本中提取核心内容，去掉 Hook/CTA 等口语化部分，生成公众号文章：
 
@@ -4559,6 +4603,10 @@ for (const c of chips) {
 - **🔴 标签输入框同页有两个（v3.75.0 坑，1031 实测）**：`input[placeholder*="创建标签"]` 在 DOM 里有 2 个，实测 `i=0` 可见（`w=286`）、`i=1` 隐藏（`w=0`、`h=0`）。`.first` 今天恰好命中可见的那个，**DOM 顺序一变就会静默填进隐藏框**（`fill()` 成功、chips 不变）。选输入框必须筛可见性：`[...document.querySelectorAll('input[placeholder*="创建标签"]')].find(e => e.offsetParent && e.getBoundingClientRect().width > 0)`，禁止 `.first` 赌顺序。
 
 - **🔴 标签相关的一切比较统一走 `lower()` 归一化（v3.75.0 坑，1031 实测）**：同一份脚本里 cleanup 用 `c not in TAGS`（区分大小写）、断言用 `c.lower() == t.lower()`（不区分），**重跑时会把平台已规范化的 chip 当脏标签删掉再补**。1031 实测 chips 同时含 `openai` 与 `DeepSeek`，一旦重跑 upload 脚本，`openai` 会被 cleanup 判脏删除。统一写法：cleanup `c.lower() not in {t.lower() for t in TAGS}`、skip `t.lower() in {c.lower() for c in chips()}`。
+
+- **🔴 v3.143.0 用户指令（2026-12-29，1159 期）：B站标签必须含品牌 tag `今日羊报AI`（周报 `羊报AI周刊` / 月报 `羊报AI月报`）。**
+  1159 实测 `bili_upload_<issue>.py` 写的是 `TAGS = (pub['platform']['bilibili'].get('tags') or ['AI','人工智能',…])[:10]`，而 `publish.platform.bilibili` 只有 `title/description/category/issue_words`——于是标签落到默认表 `['AI','人工智能','AI 安全','Gemini','评测方法论']`，capture 与日志都自洽、流水线照常 verified，**但品牌 tag 静默缺失**（坑 706）。
+  **纪律**：① 生成器必写 `platform.bilibili.tags`（首项品牌 tag、次项 `AI日报`，见 §10.2）；② 上传脚本 `TAGS` **禁止**用 `or [默认表]` 兜底；③ 存草稿后从 `.label-item-v2-container` 回读 chips，`brand in ' '.join(chips)` 为硬断言；④ 其它 tag 仍可按坑 219 记录缺失不阻断，但品牌 tag 缺失要在 review checklist 的 B站行写明并按「未 verified」处理。
 
 #### 11.8 加入合集（自定义下拉框）
 
@@ -7173,6 +7221,10 @@ browser_run_code_unsafe("""async (page) => {
 
 **🔴 封面槽位按 `.coverControl-CjlzqC` 下标 + 实图断言（v3.61.0，坑 296）**：`[0]`=横封面 4:3、`[1]`=竖封面 3:4。验收**只认槽位内 `img.naturalWidth/naturalHeight`**（正确 = 横 1536×1151、竖 1150×1535），**不要 grep 页面文本**——「竖封面缺失」/「双封面缺失」在 AI 推荐封面还在生成时会**瞬时为真**，grep 文本判封面必假阴性。
 
+> **🔴 v3.143.0（2026-12-29，1159 期，坑 707）：`douyin_e2e_<issue>.py` 在封面弹窗查询上必须 null-guard。**
+> 1159 实测点击「选择封面」后执行 `const m=document.querySelector('.modal-ExKlcK'); m.querySelectorAll('button')…`，此时 `m === null`（弹窗尚未挂载或已切换形态）→ `Page.evaluate: TypeError: Cannot read properties of null (reading 'querySelectorAll')`，脚本死在**尚未暂存**的封面步（`data/logs/1159-douyin-e2e.log`）。
+> **修法**：所有弹窗/卡片查询先判空再做操作（`const m = ...; if (!m) return 'no-modal';`），点「完成」前重新查弹窗、最多重试 5 次（每次 1s）；弹窗缺失时**不要**盲点坐标。若已经死在封面步且未暂存，写 `douyin_resume_<issue>.py` 接管**同一个编辑会话**（重开 live 标签 → 悬停 `[1]` 竖槽 → 「编辑封面」→ 显式传 `vertical-3-4.png` → 槽位回读 `nh > nw` → 暂存#1 → 继续编辑回读 `vids>=1` → 暂存#2 → 新标签只读横幅），**不要新开第二份草稿**；1159 续跑后 `covers=[{1536,1151},{860,1148}]`、`DOUYIN_CAPTURE_OK v0d00…`，草稿仍只有 1 份。
+
 **🔴 封面上传图标被 SVG 拦截（v3.23.0 / 2026-08-29 实测）**：点封面上传图标时 click 被 SVG 子元素截获（"element intercepts pointer events"）→ 改点上传容器本体 `.semi-upload.upload-BvM5FF`（+ waitForEvent('filechooser') + setFiles）。
 
 **🔴 封面文件落盘位置（v3.23.0 / 2026-08-29 实测；v3.38.0 补充）**：上传脚本读的是**日期目录根**（如 `news-pipeline/2026-08-29/horizontal-4-3.png`），**没有 `covers/` 子目录**。但 `gen_images.py` 出图落在 `images/` 子目录——Phase 11 前必须 `cp images/horizontal-4-3.png images/vertical-3-4.png` 到日期根，先 `ls` 确认实际路径再 setFiles。
@@ -9018,6 +9070,23 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.143.0 (2026-12-29) — 1159 期实跑：B站 tags 必含品牌 tag / 抖音竖封面弹窗 null 崩溃后同会话续跑 / 知乎定点补图后重跑 capture（坑 706-708）
+
+**实测数据（DATE=2026-12-29，触发 2026-12-28 23:35:00，epoch 1798472100）**
+- daily **396 帖**（队列 439，覆盖 438/439，1 条永久缺失 `3440055`，二次过滤 42 = 43 excluded − 1 gone）；报告 md 25,886 B / press 7,241 B / PDF 893,362 B（7 页）
+- 6 场景成片 **6,782,114 B / 119.84 s / 1920×1080**，锚点 86.0471 s（ratio **0.718**）；封面 1,647,467 B / 1,770,143 B；审核清单十项 PASS（`check-derived-content.py` RESULT: OK）；**02:34:37 DONE**
+- 五平台 verified：公众号 `100002796` / 知乎 `2121065970538173796` / B站 `4348683` / 抖音 `v0d00fg10000dcpahq7og65qmvo89obg` / 视频号 `export/UzFfBgAAxKiBLCZnXGfKkszT4DCaYRpL1x3l-4R3ZGABCNjHKA`
+- 时间线：23:35 触发 → 01:04 抓取在 `3440055` 上反复 `rc=1` → 01:38 手写永久缺失清单解锁 downstream → 01:46 report/press/pdf → 01:50 content → 01:55 audit/covers → 01:58 video → 02:00 articles/publish → 02:09 公众号（draft-list 重开失败回退编辑 URL，坑 547）→ 02:14 知乎 `all`，02:18 补 scene5 → 02:21 B站 → 02:27 抖音续跑 → 02:30 视频号 → 02:34:37 DONE
+- 审核清单正文实测无「原帖 / 样本 / 编号」；公众号 `real_imgs=7 == expected_imgs`、`residual_placeholders=0`、`digest_len` 未截断；知乎 `{real_imgs:6, https:7, body_img_blocks:6}`、chips `人工智能/Gemini`（配置 `AI 安全` 未落 chip → nonpersistent）；B站草稿箱 7 个未满 30
+
+**新坑（v3.143.0）**
+- **坑 706：`publish.platform.bilibili` 缺 `tags` → `bili_upload` 用 `or [默认表]` 兜底 → B站标签静默缺品牌 tag `今日羊报AI`。** 1159 capture 只有 `['AI','人工智能','AI 安全','Gemini','评测方法论']`，用户点名「B站标签记得有 今日羊报AI」。publish 生成器必须写 `tags`（首项品牌 tag），上传脚本禁止默认表兜底，回读 chips 断言品牌 tag 在场。
+- **坑 707：抖音 e2e 竖封面弹窗 `.modal-ExKlcK` 为 null 时 `.querySelectorAll` 抛 TypeError，死在未暂存阶段。** 处置 = null-guard + 同会话 `douyin_resume_<issue>.py` 续跑（不新开草稿），显式传 `vertical-3-4.png` 后槽位回读 `860×1148`。
+- **坑 708：知乎保存后正文图块整块缺失（`body_img_blocks=5 < scenes=6`），定点补图一次成功但必须重跑 capture 再 checkpoint。** 1159 补 scene5 后 `https 6→7`，capture 更新为 `{real_imgs:6, https:7, body_img_blocks:6}`；修复证据单独写 `zhihu-image-repair-<issue>.json`，不覆盖已 pin capture。
+- 1159 其他：`daily 396` 的二次过滤数按 `len(set(excluded)-set(gone))=42` 复算；视频号 4:3 卡 720×540、竖封面 540×720、chips 3 个；抖音话题行 `*` 与 ingest id 为一次性令牌、合集软字段均已在 `nonpersistent_fields` 披露。
+
+### v3.142.0 (2026-12-28) — 1158 期实跑：用户两条内容口径 + 一次真登录墙（坑 703-704a/b）
 
 ### v3.141.0 (2026-12-27) — 1157 期实跑：知乎首跑 step_clear 遇编辑器未挂载崩溃 / 视频号 4:3 卡一次确认 / 代理 7897 仍在（坑 695-697）
 
