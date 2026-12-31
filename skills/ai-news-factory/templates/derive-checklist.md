@@ -367,6 +367,45 @@ done
 
 ---
 
+## 2i. **视频号草稿身份 / 草稿消失 / 会话与验收（v3.144.0 新增，1160 期坑 709-712）**
+
+1160 期的四次返工都不是内容层错误，而是**身份判据、脚本运行方式和运行侧会话**造成的。
+
+### ① 草稿身份：禁止 `cards[0]` / `ops[0]` 回退（坑 711，事故级）
+
+- `get_draft_list` 里 `ours=1` 只代表**保存瞬间**；1160 实测 18:34 `ours=1` → 19:33 `ours=0`，草稿在 1 小时内消失（坑 636 复现）。
+- 每次 reopen / horizon / capture 前先**只读** `get_draft_list`，用「日期 + 本期 desc 唯一片段 + 短标题」找本期草稿；`ours=0` 立即停止并走整条重传（preflight 防重复），不要「先改卡再说」。
+- 卡片匹配只用本期 desc 的唯一片段（1160 修正版：`恶意字体脚本`），找不到就 `SystemExit`。**禁止 `|| cards[0]`、`|| ops[0]`**，否则会静默改坏旧期草稿（1160 误改了 2026-12-20 / 1150 期 4:3 卡）。
+- `.opr-item` 的「编辑」文案在 `display:none` tooltip 里，`innerText` 为空，**用 `.textContent`**（或 `.icon-edit`）。
+- 若已误改历史草稿：**只披露，不重传、不自行改回**；写入 `upload_channels` 证据的 `nonpersistent_fields` 并交人工回读确认。
+
+派生后 grep 硬检查（任一命中 = 禁止进上传）：
+
+```bash
+rg -n 'cards\s*\[\s*0\s*\]|ops\s*\[\s*0\s*\]' news-pipeline/<DATE>/scripts/channels_*_<issue>*.py \
+  && echo CHANNELS_INDEX_FALLBACK_FORBIDDEN
+rg -n 'textContent|icon-edit' news-pipeline/<DATE>/scripts/channels_horizon_<issue>.py \
+  || echo CHANNELS_OPR_LABEL_READ_MISSING
+```
+
+### ② 前台逐脚本运行上传链（坑 712）
+
+- step 级脚本（upload / horizon / capture / evidence）**逐个前台运行**，单脚本带 `signal.alarm` 与 `print(flush=True)`，每步在同一轮里拿到结果。
+- 禁止 `nohup … channels_upload_<issue>.py &` 后再用 `sleep 30/60` 轮询；1160 attempt 25 该模式后连撞 `request_timeout`。长跑先写 `progress`，启动后同一轮只等一次（≤60 s），超时交给下一节拍。
+
+### ③ 运行侧：无产物 + 连续超时才清会话（坑 709）
+
+- 判据：**同一 `worker.session_id` 连续两轮 `api_error=request_timeout`，且 stage / evidence / progress 均未推进** → 清 `worker.session_id` / `initialized`、`next_retry_epoch=0`，再 tick 新开会话。
+- 不要误清健康压缩（`end_turn` + 100+ 事件 + 每轮有新产物，坑 579）或乱码假成功（坑 699）。
+
+### ④ 登录验收：读已开标签，不 `goto` 冷启动（坑 710）
+
+- 用户确认「视频号已登录」后，跨半日复核只读已开 CDP 标签：`/platform/post/create` 的 wujie shadow DOM `shadow_nodes > 20 && editable > 0`，子 frame `/micro/content/post/create` 的 editable > 0；**不要**对已开标签 `goto /platform`（1160 45 s 超时）。
+- 验收证据按时间戳另存 `login-verify-after-clear-<issue>-<HHMMSS>.json`，**只有通过样本才写标准名**；禁止把已通过的 `login-verify-after-clear-<issue>.json` 覆盖成失败样本。
+- 落盘判据：重开后 `horizon_card_size == [720,540]`（4:3，±2%）、竖封面 `[540,720]`（3:4）、`topic_chips` 非空、`ours=1` 且按 desc 精确匹配。
+
+---
+
 ## 3. 禁词表 × 当日报告 交叉 grep（坑 326，每期必查）
 
 **上期禁词表照抄 = 误伤本期合法引用。** 本期真实案例：`workbuddy` / `codebuddy` / `反代封号` / `二三十倍` 在 1102 是禁词，但 1103 的报告**合法引用**它们（新政策禁的正是这类玩法）。

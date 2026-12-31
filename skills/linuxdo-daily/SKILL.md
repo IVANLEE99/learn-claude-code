@@ -1,12 +1,35 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.54.0
+version: 16.55.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.54.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.55.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.55.0 核心改进（2026-12-30 1160 期实跑：会话反复 request_timeout / 视频号跨半日登录墙与草稿消失 / 4:3 卡线 cards[0] 误改旧期，坑 709-712）**
+>
+> 1160 期（DATE=2026-12-30，触发 2026-12-29 23:35:00，epoch 1798558500）：
+> Source A **2219** / B **611** → 队列 **452** → 覆盖 **valid=452/452 errors=0**（0 永久缺失）→ 二次过滤 **40** → daily **412**（全含正文）。报告 md 26,325 B / press 7,765 B / PDF 897,229 B（7 页 / 11,399 字）；
+> 成片 **7,036,943 B / 119.92 s / 1920×1080**（6 场景，锚点 94.2823 s，ratio 0.786）；审核清单十项 PASS（`check-derived-content.py` RESULT: OK）；**20:09:26 DONE**。
+> 五平台 verified：公众号 `100002809` / 知乎 `2121451563604513969` / B站 `4355719` / 抖音 `v0d00fg10000dcq0thvog65od3vbt40g` / 视频号 `export/UzFfBgAAxIqBXD9HUAPUkszT4DCaCQMw5xV4_I2MQ8qVfC0QdQ`。
+> 时间线：12:57 arm L1/L2 + caffeinate → 23:35 触发 → 00:14 抓取收口 → 01:00 report/press → 01:05 PDF → 02:14 content → 02:17 audit → 02:40 covers → 02:59 video → 03:36 articles → 03:37 publish → 03:44 公众号 → 03:46 知乎 → 03:48 B站 → 03:50 抖音 → **03:53 视频号四探针真登录墙（16/17 stage done）** → 09:31 用户确认登录、清 block → **worker 此后连续 20 次 `request_timeout`/空转（坑 709）** → 16:18 恢复 → 18:34 首传 `CH_UPLOAD_OK` → **19:33 草稿已消失（坑 636 复现）** → 19:47 整条重传 → 20:01 4:3 卡 720×540 → 20:03 capture → 20:07 receipt → **20:09:26 DONE**。
+>
+> ① **坑 709（运行侧，非业务）：`resume` 同一 session 连续 20 次 `api_error=request_timeout` / 空转（14:47 attempt 17 起），业务零推进时应清 `session_id` 换新会话。**
+> 1160 03:53 落粘性 `login_required` 后，worker 每轮 resume 都在同一会话上撞 `api_error=request_timeout`（`terminal_reason=api_error`，`duration_ms≈1.38e6`，stream 仅 1 条 `Request timed out` 文本）或只读 2–3 次就 `end_turn success`；期间 `progress` 始终停在 03:50 的 `upload_douyin`，`evidence/` 无新文件。
+> 判据：连续两轮「`last_exit≠0 或 exit=0` + **stage 未变 + evidence 无新文件 + progress 不推进**」即按坑 520/614 判空转；若 stream 里同时出现 `request_timeout` 则不再等「下一轮自愈」，operator 在 job 空闲时用 `Controller.mutate` 把 `worker.session_id/initialized` 置空、`next_retry_epoch=0`，再 tick——1160 16:18 清会话后 attempt 22 立刻恢复、18:34 视频号首传成功。
+> 注意区分：健康压缩（`end_turn` + 100+ 事件 + 每轮有新产物）不要动（坑 579）；「乱码假成功」走坑 699 的 resume；只有**无产物 + 超时**才清会话。
+>
+> ② **坑 710（视频号）：跨半日修复 block 时必须重跑只读验收，且不能覆盖 `login-verify-after-clear-<issue>.json` 为失败样本。**
+> 1160 09:31 清 block 前验收通过（shadow 4125/25、child 24），10:56/16:22 用户再次确认登录后，脚本又把同名证据覆盖成 `{"channels":{"error":"TimeoutError: Page.goto … 45000ms"}}`，导致后续无法引用首次通过的验收。
+> 修法：① 事后只读复核只认 CDP 已开标签订阅式读数（`/platform/post/create` 的 wujie `shadow_nodes>20 && editable>0` 且子 frame editable>0），**不要**再 `goto` 冷启动（会 45s 超时且不改变并有标签）；② 验收文件按时间戳另存（`login-verify-after-clear-<issue>-<HHMMSS>.json`），只在通过时写标准名。
+>
+> ③ **坑 711（视频号，坑 636/631 复现）：首传成功 1 小时内草稿就可能从 `get_draft_list` 消失，4:3 卡脚本不得再带 `cards[0]` 回退。**
+> 1160 18:34 `CH_UPLOAD_OK`（`ours=1`）→ 19:33 复核 `total=2 / ours=0`（只剩 12-20、12-17 旧稿）；19:32 的 `channels_horizon_<issue>.py` 用 `12月30日` 找卡失败后 `|| cards[0]`，**误打开并保存了 2026-12-20（1150 期）旧草稿的 4:3 分享卡**，把它的 shareCover 换成 1160 的 `horizontal-4-3.png`。
+> 纪律：horizon/capture/reopen 一律按本期 desc 唯一片段精确匹配 `.post-draft-item`，找不到直接 `SystemExit`（1160 修正版用正文片段 `恶意字体脚本`），**禁止 `|| cards[0]` / `|| ops[0]`**；`.opr-item` 的「编辑」在 `display:none` tooltip 里，用 `textContent` 判；误改历史草稿只披露、不重传、不自行改回，由人工回读确认（详见 ai-news-factory v3.144.0 坑 711/712）。
+>
+> ④ **1160 其他实测**：L3 双段 cron（A `*/3 23 29 12 *` + B `*/3 0..12 30 12 *`）可按「在跑就跳过、中断就续跑」工作，block 期间 tick 只读输出即可；B站 `tags=['今日羊报AI','AI日报','Codex','AI安全','开源供应链']`（坑 706 门禁生效）；知乎 `{https:7, body_img_blocks:6}`、chips `算法/人工智能`（配置 `AI 安全/供应链安全` 未落 chip → nonpersistent）；抖音 `covers=[{1536,1151},{860,1148}]`。
 
 > **🔴 v16.54.0 核心改进（2026-12-29 1159 期实跑：L3 巡检在分类器故障期手写永久缺失清单解锁 / 用户三条长期口径（含 B站标签必含「今日羊报AI」）/ 派生器 v3 对 1158 哑脚本的识别与修复，坑 706-708）**
 >
@@ -3018,6 +3041,14 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.55.0 (2026-12-30) — 1160 期实跑：resume 会话 request_timeout 连续空转 / 视频号跨半日登录墙与草稿 1 小时内消失 / 4:3 卡 cards[0] 误改旧期（坑 709-712；ai-news-factory 侧对应 v3.144.0）
+
+- 1160 实测：Source A 2219 / B 611 → 队列 452 → 覆盖 452/452（0 永久缺失）→ 二次过滤 40 → daily 412；报告 md 26,325 B / press 7,765 B / PDF 897,229 B（7 页 / 11,399 字）；成片 7,036,943 B / 119.92 s（6 场景，锚点 94.2823 s，ratio 0.786）；**20:09:26 DONE**。
+- **坑 709（运行侧）**：清 block 后同一 session 连续 20 次 `request_timeout` / 只读空转，stage、evidence、progress 全部不动；判据 = 无产物 + 出现 `request_timeout`（健康压缩与乱码假成功不在此列），operator 清 `worker.session_id/initialized` + `next_retry_epoch=0` 后立即恢复。
+- **坑 710（视频号）**：跨半日修复时只读验收要读已有标签的 shadow DOM，不要 `goto` 冷启动（45s 超时）；验收证据按时间戳另存，禁止把已通过的 `login-verify-after-clear-<issue>.json` 覆盖成失败样本。
+- **坑 711（视频号，复现坑 636/631）**：首传成功 1 小时内草稿即从 `get_draft_list` 消失；horizon/reopen 脚本必须按本期 desc 唯一片段匹配，禁止 `cards[0]` 回退，否则会静默改坏旧期分享卡（1160 误改 12-20 期草稿，只披露不重传）。
+- 1160 其他：L3 双段 cron 正常；B站 tags 门禁生效（首项 `今日羊报AI`）；知乎 https=7 / body_img_blocks=6，配置话题未落 chip 已披露；抖音竖槽 860×1148。
 
 ### v16.54.0 (2026-12-29) — 1159 期实跑：L3 巡检手写永久缺失清单解锁 / 用户三条长期口径 / 派生器识别 1158 哑脚本（坑 706-708；ai-news-factory 侧对应 v3.143.0）
 
