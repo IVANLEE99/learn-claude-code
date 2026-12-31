@@ -1,13 +1,24 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.55.0
+version: 16.56.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.55.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.56.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
 
+> **🔴 v16.56.0 核心改进（2026-12-31 1161 期实跑：登录恢复受 live lease 约束 / protocol subtype success 不代表 worker 成功 / manual_hold 事实要与规范分开记录；坑 709 增补）**
+>
+> 1161 期（DATE=2026-12-31，触发 2026-12-30 23:35:00，epoch 1798644900）：Source A **2218** / B **605** → 队列 **420** → 覆盖 **valid=420/420 errors=0**（0 永久缺失）→ 二次过滤 **39** → daily **381**。报告 md **30,301 B** / press **6,860 B** / PDF **925,773 B**（8 页 / 12,719 字）；成片 **7,338,689 B / 119.96 s / 1920×1080**（6 场景，锚点 90.63 s，ratio 0.756）；审核清单十项 PASS。
+>> **终态未完成，不写 DONE**：16/17 stages verified；`upload_zhihu` 仍 pending、无 pipeline receipt。用户随后明确告知「知乎已发布」；这是用户声明，**不是** pipeline 回读或 receipt，不能伪造 verified。规范处置为 `manual_hold`：停止该期 worker/L2/L3，不调用 `finish`、不写 DONE；但整理本文档时 state 仍是 `running`、`blocked=null`、无 `done`，故不能声称本次已成功停 worker或进入 manual_hold。
+>> 四个平台 pipeline receipt：公众号 `100002822` / B站 `4363553` / 抖音 `v0d00fg10000dcqqpffog65ovvntatbg` / 视频号 `export/UzFfBgAAxLyBSCJvE2_XkszT4DCau1fcwAt-WcZDVMRqPH8L-g`。知乎没有 pipeline verified ID。
+>> 1161 视频号登录墙 03:21 落粘性 block，08:09 只读验收通过（shadow 4126/25、child 24）并清 block；L3 tick 因 live owner 返回 `SKIP`，不得因此再起第二个 worker。attempt 3–5 对唯一 pending 的知乎 stage 未产 receipt；attempt 3/4 的 stream result 虽 `subtype=success`，但 `is_error=true`、`api_error=request_timeout`。之后 L3 `START downstream` 只证明创建 resume child，不能单独证明该 worker 推进或 stage 成功。
+>
+> ① **坑 713（上传终态，用户报告已发布与自动恢复竞态）**：用户说某平台「已发布」时，即使 upload stage 还 pending、没有 receipt，也不得为了补齐 5/5 自动上传、复核、重传或伪造 receipt。记录用户原话和当时 pipeline 状态；规范处置是 `manual_hold`、停止该期自动 worker/L2/L3，不调用 `finish`、不写 DONE，待用户决定后续。1161 的 `upload_zhihu=pending`、`upload-status.json` 无知乎项，用户随后明确告知「知乎已发布」；正确结论是“用户报告已发布 + pipeline receipt 缺失”，不是五平台 verified。注意区分规范与实况：本次审计时 state 仍是 `running`、`blocked=null`、无 `done`，因此不能声称本期已成功停 worker或进入 manual_hold。
+>
+> **更新日志中保留的历史版本**
+>
 > **🔴 v16.55.0 核心改进（2026-12-30 1160 期实跑：会话反复 request_timeout / 视频号跨半日登录墙与草稿消失 / 4:3 卡线 cards[0] 误改旧期，坑 709-712）**
 >
 > 1160 期（DATE=2026-12-30，触发 2026-12-29 23:35:00，epoch 1798558500）：
@@ -3041,6 +3052,13 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.56.0 (2026-12-31) — 1161 期实跑：live lease 下只 SKIP / request_timeout 不能看 subtype 判成功 / manual_hold 规范与实况分开（坑 709 增补、713）
+
+- 1161 实测：Source A **2218** / B **605** → 队列 **420** → 覆盖 **420/420 errors=0**（0 永久缺失）→ 二次过滤 **39** → daily **381**；报告 md **30,301 B** / press **6,860 B** / PDF **925,773 B**（8 页 / 12,719 字）；成片 **7,338,689 B / 119.96 s**（6 场景，锚点 90.63 s，ratio 0.756）。
+- 视频号 03:21 四探针真登录墙 → 用户确认后 08:09 只读验收通过（shadow 4126/25、child 24）→ 持锁 mutate 清 block、改名 BLOCKED marker → tick SKIP 因 owner 活跃，之后 L2 自然 resume；只补缺项，公众号/B站/抖音/视频号四 receipts verified。
+- **坑 713**：用户称知乎已发布时，`upload_zhihu` 仍 pending、`upload-status.json` 没有知乎项/receipt；规范处置应是 `manual_hold`，**不伪造知乎 receipt、不调用 finish、不写 DONE、不把人工发布声明当 pipeline 验证**。本次文档审计时 state 仍为 `running`、`blocked=null`、无 `done`，因此只记录规范，不声称本期已成功停机或进入 manual_hold。与 ai-news-factory v3.145.0 对应坑 713。
+- **坑 709 增补**：知乎 pending 期间 attempts 3–5 的 stream result 带 `is_error=true` 与 `api_error=request_timeout`，即使 protocol `subtype=success` 也不是 worker 成功；receipt/stage 才是完成事实。L3 显示 live job owner 时只 `SKIP`，不要另起 worker。
 
 ### v16.55.0 (2026-12-30) — 1160 期实跑：resume 会话 request_timeout 连续空转 / 视频号跨半日登录墙与草稿 1 小时内消失 / 4:3 卡 cards[0] 误改旧期（坑 709-712；ai-news-factory 侧对应 v3.144.0）
 

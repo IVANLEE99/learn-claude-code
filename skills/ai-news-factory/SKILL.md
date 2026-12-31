@@ -1,10 +1,10 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.144.0
+version: 3.145.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.144.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.145.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
 
@@ -9094,6 +9094,18 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.145.0 (2026-12-31) — 1161 期实跑：live lease 下只 SKIP / request_timeout 不能看 subtype 判成功 / manual_hold 规范与实况分开（坑 709 增补、713）
+
+**实测数据（DATE=2026-12-31，触发 2026-12-30 23:35:00，epoch 1798644900）**
+- daily **381 帖**（队列 420，覆盖 420/420，0 永久缺失，二次过滤 39）；报告 md **30,301 B** / press **6,860 B** / PDF **925,773 B**（8 页 / 12,719 字）
+- 6 场景成片 **7,338,689 B / 119.96 s / 1920×1080**，锚点 90.63 s（ratio **0.756**）；封面 **1,761,206 B / 1,876,107 B**；审核清单十项 PASS
+- **pipeline 没有 DONE**：12/17 内容与制作 stage + 4/5 上传 receipts verified；公众号 `100002822` / B站 `4363553` / 抖音 `v0d00fg10000dcqqpffog65ovvntatbg` / 视频号 `export/UzFfBgAAxLyBSCJvE2_XkszT4DCau1fcwAt-WcZDVMRqPH8L-g`；知乎 `upload_zhihu=pending`、`upload-status.json` 无知乎项、无 capture / receipt
+- 03:21 视频号四探针真登录墙（shadow 454 / editable 0）→ 08:06 用户确认登录 → 08:09 只读验收通过（shadow 4126 / editable 25 / child 24）→ Controller.mutate 清 block、仅重命名 marker → tick 返回 SKIP（已有 owner）→ 后续自然 resume；08:53 公众号 receipt、09:13 B站 receipt、09:18 抖音 receipt、09:25 视频号 receipt。没有重传已 verified 的四平台。
+
+**新坑（v3.145.0）**
+- **坑 713（用户报告已发布与自动恢复竞态）**：用户说「知乎已发布」时，pipeline 的 `upload_zhihu` 仍 pending，`upload-status.json` 没知乎记录，且没有 receipt。**不要**继续自动上传/复核/重传知乎，也不要伪造 `draft_id` 或 receipt；更不能因用户说已发布就把 pipeline 标成 DONE。规范处置：记录用户原话和当时 pending 状态，进入 `manual_hold`，停止该期 downstream worker/L2/L3，不调用 `finish`、不写 DONE。和坑 633 同原则。本次记录整理时 state 仍为 `running`、`blocked=null`、无 `done`，所以 manual_hold 是应执行的规范处置，不是已发生的状态；不要把用户声明说成平台回读，也不要把建议说成已经停机。
+- **坑 709 增补（唯一 pending stage 的 timeout）**：1161 attempt 3/4 的 protocol result 带 `subtype=success`，但同时 `is_error=true`、`api_error=request_timeout`；这不等于 worker 成功，唯一 pending 的 `upload_zhihu` 也没有 receipt。完成判断只认真实 stage/evidence/receipt；L3 报 live owner 时只 SKIP，不手工起第二个 worker。后续 `START downstream` 只证明创建 resume child，不单独证明它已推进。
 
 ### v3.144.0 (2026-12-30) — 1160 期实跑：视频号草稿 1 小时内消失 + 4:3 卡线 cards[0] 误改旧期 / 逐脚本前台运行（坑 709-712）
 
