@@ -1,12 +1,36 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.143.0
+version: 3.144.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.143.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.144.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.144.0 核心改进（2026-12-30 1160 期：视频号草稿 1 小时内消失 + 4:3 卡线 cards[0] 误改旧期 / 逐脚本前台运行 / B站 tags 门禁实跑生效，坑 709-712）**
+>
+> 1160 期（DATE=2026-12-30，触发 2026-12-29 23:35:00，epoch 1798558500）：daily **412 帖**（队列 452，覆盖 452/452，0 永久缺失，二次过滤 40）→ 6 场景成片 **7,036,943 B / 119.92 s / 1920×1080**，锚点 94.2823 s（ratio 0.786）；封面 1,646,914 B / 1,798,693 B；审核清单十项 PASS；**20:09:26 DONE**。
+> 五平台 verified：公众号 `100002809` / 知乎 `2121451563604513969` / B站 `4355719`（tags 首项 `今日羊报AI`，坑 706 门禁生效）/ 抖音 `v0d00fg10000dcq0thvog65od3vbt40g`（竖槽 860×1148）/ 视频号 `export/UzFfBgAAxIqBXD9HUAPUkszT4DCaCQMw5xV4_I2MQ8qVfC0QdQ`。
+> 时间线：03:53 视频号四探针真登录墙 → 09:31 清 block → **03:53–16:18 worker 连续 `request_timeout` 空转（坑 709）** → 18:34 首传 `CH_UPLOAD_OK`（`ours=1`）→ **19:33 草稿消失（坑 636）且 4:3 卡线 `cards[0]` 误改 1150 期（坑 711）** → 19:47 整条重传 → 20:01 4:3 卡 720×540 → 20:03 capture → 20:07 receipt → 20:09:26 DONE。
+>
+> ① **坑 711（视频号，坑 631/636 增补，事故级）：草稿保存后 1 小时内就可能从 `get_draft_list` 消失；horizon/reopen 脚本一旦带 `|| cards[0]` 回退，就会静默改坏旧期草稿。**
+> 1160 18:34 首传 `ours=1`；19:32 `channels_horizon_1160.py` 用 `12月30日` 找卡失败后回退 `cards[0]`，打开并保存了 **2026-12-20（1150 期）** 草稿的 4:3 分享卡（shareCover 被换成 1160 的 `horizontal-4-3.png`）；19:33 复核 `total=2 / ours=0` 才暴露。
+> **纪律**：① 视频号每次 reopen/capture/horizon 前先只读 `get_draft_list` 判 `ours`（`total`+精确 desc/短标题双键），`ours=0` 即走整条重传（preflight 防重复），不要「先改卡再说」；② 卡片匹配只用本期 desc 唯一片段（1160 修正版用 `恶意字体脚本`），找不到 `SystemExit`，**禁止 `cards[0]` / `ops[0]`**；③ `.opr-item` 的「编辑」文案在 `display:none` tooltip 里，`innerText` 为空，要用 `textContent`（或 `.icon-edit`）；④ 误改历史草稿**只披露不重传、不自行改回**，写进 `upload_channels` 证据 `nonpersistent_fields` 并由人工回读确认。
+>
+> ② **坑 712（视频号，流程纪律）：上传链必须逐脚本前台运行并在同一轮看到结果，「起后台 + 多次 sleep 轮询」容易撞 `request_timeout` 丢上下文。**
+> 1160 attempt 25 把 `channels_upload_<issue>.py` 用 `nohup … &` 起在后台后反复 `sleep 30/60` 轮询日志，随后 `Request timed out`（attempt 25 `is_error=true`、attempt 26/27 同样超时）；真正完成 4:3 卡与 capture 的 attempt 27 是前台串行执行 `channels_horizon` → `channels_capture` 并逐个 `tail` 日志。
+> **纪律**：step 级脚本（upload / horizon / capture / evidence）逐个前台跑，单脚本自带 `signal.alarm` 与 `print(flush=True)`；需要长跑时先 `progress` 再启动、启动后同一轮只等一次（≤60s），超时留给下一节拍，不写 `sleep` 轮询循环。
+>
+> ③ **坑 709（运行侧，坑 520/579/699 增补）：同一 session 反复 `request_timeout` + 零产物，必须清 `session_id` 换新会话。**
+> 1160 清 block 后 attempt 17–21 在 `03:53` 的旧 progress 上原地打转：`terminal_reason=api_error` / `api_error=request_timeout` / `duration_ms≈1.38e6`，stream 只有 1 条 `Request timed out`；或只读 2–3 次 `end_turn success` 但 stage/evidence 不变。operator 清 `worker.session_id/initialized` + `next_retry_epoch=0` 后 attempt 22 立刻推进。
+> 与坑 579（健康压缩：`end_turn` + 100+ 事件 + 每轮新产物）与坑 699（乱码假成功：直接 resume）区分：**只有「无产物 + 超时」才清会话**。
+>
+> ④ **坑 710（视频号登录验收）：跨半日修复时只读验收读已开标签的 shadow DOM，不要 `goto` 冷启动；验收证据按时间戳另存。**
+> 1160 09:31 首次验收通过（shadow 4125/25、child 24、login_redirect=false），16:22 用户再次确认登录后重跑脚本，`goto /platform` 45s 超时并把 `login-verify-after-clear-1160.json` 覆盖成 `{"channels":{"error":"TimeoutError…"}}`；实际 CDP 已开标签 `/platform/post/create` 读数是 shadow 4125/25、child 24（正常）。
+> **纪律**：复核优先 `curl /json/list` + 已开标签页 `evaluate` 穿 shadow DOM；冷启动 `goto` 只在无标签时用一次、超时不落 login_required；证据文件名带 `<HHMMSS>`，标准名只写通过样本。
+>
+> ⑤ **1160 实测其他**：B站 tags 首项品牌 tag 门禁实跑通过（`['今日羊报AI','AI日报','Codex','AI安全','开源供应链']`）；知乎 `{https:7, real_imgs:6, body_img_blocks:6}`、chips `算法/人工智能`（配置 `AI 安全/供应链安全` 未落 chip → nonpersistent）；抖音 `covers=[{1536,1151},{860,1148}]`、话题行 `*` 与 ingest id 均披露；视频号重传后 `cover_slot 540×720`、`horizon_card_size [720,540]`、`topic_chips` 3 个。
 
 > **🔴 v3.143.0 核心改进（2026-12-29 1159 期：用户三条长期口径 + B站 tags 必含「今日羊报AI」+ 知乎/抖音两个新失败形态，坑 706-708）**
 >
@@ -9070,6 +9094,20 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.144.0 (2026-12-30) — 1160 期实跑：视频号草稿 1 小时内消失 + 4:3 卡线 cards[0] 误改旧期 / 逐脚本前台运行（坑 709-712）
+
+**实测数据（DATE=2026-12-30，触发 2026-12-29 23:35:00，epoch 1798558500）**
+- daily **412 帖**（队列 452，覆盖 452/452，0 永久缺失，二次过滤 40）；报告 md 26,325 B / press 7,765 B / PDF 897,229 B（7 页 / 11,399 字）
+- 6 场景成片 **7,036,943 B / 119.92 s / 1920×1080**，锚点 94.2823 s（ratio **0.786**）；封面 1,646,914 B / 1,798,693 B；审核清单十项 PASS（`check-derived-content.py` RESULT: OK）；**20:09:26 DONE**
+- 五平台 verified：公众号 `100002809` / 知乎 `2121451563604513969` / B站 `4355719` / 抖音 `v0d00fg10000dcq0thvog65od3vbt40g` / 视频号 `export/UzFfBgAAxIqBXD9HUAPUkszT4DCaCQMw5xV4_I2MQ8qVfC0QdQ`
+- 内容：Hook「刷个算法题，Codex 却发现 138 个投毒仓库」；专业锚点 `anti_distillation`（反蒸馏，逐字嵌入 scene5，anchor_before_cta=true）；B站 tags `['今日羊报AI','AI日报','Codex','AI安全','开源供应链']`；知乎 chips `算法/人工智能`、`https=7 / body_img_blocks=6`；抖音 `covers=[{1536,1151},{860,1148}]`；视频号 `cover_slot 540×720`、`horizon_card_size [720,540]`、`topic_chips` 3 个
+
+**新坑（v3.144.0）**
+- **坑 709（运行侧）：同一 session 连续 `api_error=request_timeout` + stage/evidence/progress 不动 = 会话中毒，清 `session_id` 换新会话。** 1160 attempt 17–21 在 03:53 旧 progress 上原地打转（`terminal_reason=api_error`，`duration_ms≈1.38e6`，stream 仅 1 条 `Request timed out`），operator 清 `worker.session_id/initialized` + `next_retry_epoch=0` 后 attempt 22 立即推进；不要与健康压缩（坑 579）/ 乱码假成功（坑 699）混为一谈。
+- **坑 710（视频号验收）：跨半日修复时只读验收读已开标签的 shadow DOM，不 `goto` 冷启动；`login-verify-after-clear-<issue>.json` 只在通过时写。** 1160 16:22 复核把已通过的验收文件覆盖成 `Page.goto … 45000ms TimeoutError`，而同一时刻已开标签读数正常（shadow 4125/25、child 24）。
+- **坑 711（视频号，事故级）：首传成功 1 小时内草稿就可能消失（坑 636），horizon/reopen 脚本带 `|| cards[0]` 会误改旧期分享卡。** 1160 18:34 `ours=1` → 19:33 `ours=0`，19:32 的 `cards[0]` 回退把 2026-12-20（1150 期）草稿 4:3 卡换成 1160 封面；修正为按本期 desc 唯一片段（`恶意字体脚本`）精确匹配、找不到 `SystemExit`，误改旧稿只披露不重传（`channels-horizon-no-cards0-fallback`）。
+- **坑 712（视频号流程）：上传链逐脚本前台运行，禁止 `nohup &` + `sleep` 轮询。** attempt 25 后台起 `channels_upload` 后反复 `sleep 30/60` 撞 `request_timeout`；attempt 27 前台串行 `channels_horizon` → `channels_capture` + 单次 `tail` 才完成 4:3 卡与 capture（20:01–20:03）。
 
 ### v3.143.0 (2026-12-29) — 1159 期实跑：B站 tags 必含品牌 tag / 抖音竖封面弹窗 null 崩溃后同会话续跑 / 知乎定点补图后重跑 capture（坑 706-708）
 
