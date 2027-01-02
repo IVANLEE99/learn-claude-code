@@ -1,12 +1,25 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.57.0
+version: 16.58.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.57.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.58.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.58.0 核心改进（2027-01-02 1162 期实跑：生图端点持续 502 保留 checkpoint / operator 明确授权备用端点后才可切换 / 跨年祝福门禁 / 人工 kill worker 后 lease 清理与唯一 worker 重启）**
+>
+> 1162 期（DATE=2027-01-01，触发 2026-12-31 23:35:00，epoch 1798731300，**晚跑**）：Source A **2220** / B **609** → 队列 **442** → 覆盖 **valid=442/442 errors=0**（0 永久缺失）→ 二次过滤 **43** → daily **399**。报告 md **31,033 B** / press **6,475 B** / PDF **997,216 B**；成片 **6,839,866 B / 119.88 s / 1920×1080**（锚点 89.74 s，ratio 0.749）；封面 **1,686,014 B / 1,727,387 B**；审核十项 PASS。五平台草稿：公众号 `100002846` / 知乎 `2122691815174361401` / B站 `4377576` / 抖音 `v0300fg10000dcs98f7og65u8gvt8b1g` / 视频号 `export/UzFfBgAAxKeBAFM-c3vQkszT4DCa_S_CCM_XEoo2ZJQthStsog`。**14:23:27 DONE**。
+> 时间线：19:35 archive → 20:19 crawl 收口 → 21:26 report/press → 21:28 PDF → 22:26 content → 22:32 audit → **22:34 起 rainflow `/images/generations` 连续 502/SSL_ERROR_SYSCALL 约 12.5 小时、175+ 次尝试（covers 一直 pending，report..audit 已 verified）** → 11:07 operator 明确授权 `https://api.0072027.xyz/v1` 作为备用端点（并 kill 旧 worker）→ 13:07 gated tick 重启唯一 downstream → 13:09–13:11 六场景图 → 13:23 video/articles/publish → 14:23 upload_channels 收口 → **DONE**。
+>
+> ① **坑 722（生图端点：502/SSL 不是额度耗尽，但 operator 授权后必须按授权切换）**：rainflow `/studio/v1/images/generations` 连续返回 HTTP 502（16B `error code: 502`）或 `SSL_ERROR_SYSCALL`，而 `/studio/v1/models` 200、无效模型 400 —— 网关活着、上游生成失败，**不是额度耗尽 → 不得自动切 prism，更不得用未授权第三端点**。正确做法：保留 checkpoint（report..audit 已 verified）、`progress` 如实记录持续时长与尝试次数、worker 继续按 180s 节拍重试；**只有当 operator 明确书面授权某个备用端点后**，才把它加入本期 contract/prompt 与 `gen_scenes`/`gen_covers` 的端点顺序并重新起唯一 worker。备用端点为 OpenAI Images 兼容：`POST {base}/images/generations`，`Authorization: Bearer <key>`（**必须带 `Bearer ` 前缀**，裸 key 会 401 `API Key 无效`；不带则 401 `缺少 API Key`）、`response_format: b64_json`、`size: "auto"`（4:3 / 竖版也可直接传 `1536x1152` / `1024x1536`，实测返回约 1448×1086 / 1212×1298 均可解码），走本地代理 `-x http://127.0.0.1:7897` 可用；端点凭据只写运行时 settings env（`GEN_IMG_API_URL_005` / `GEN_IMG_API_KEY_005` / `GEN_IMG_MODEL_005`），日志只打 hostname/len。
+>
+> ② **坑 723（operator 要求 kill 活跃 worker：必须先停 L2/L3，再只按精确 pid 处理，确认 lease 释放后起唯一 worker）**：直接 `kill` worker 不够——L2 watchdog 或 L3 cron 下一节拍会立刻重生一个新 worker（本期 11:18 就重生过一次，attempt 12）。正确顺序：① 停 `_l3_tick` cron 与 L2 watchdog-loop（或确认其已退出）；② 按 `1162-job.lock.owner.json` 里的 owner/child 精确 pid 终止（不要 pkill 浏览器/profile，不要手改 state）；③ 确认 `status` 里 l1/l2/job 三个 `busy=false`；④ 改完 contract/prompt/生成脚本并 `py_compile` 后，跑一次 gated `bash data/_l3_tick_1162.sh`（返回 `START downstream`）把唯一 worker 拉起来；⑤ 重新 `_arm_1162.sh --wait-only` 并重建 L3 durable cron。已 verified 的 8 个 stage 保持原样，不重抓不重传。
+>
+> ③ **跨年祝福门禁**：元旦期用「元旦 + 2027」关键字门禁替代「辞旧迎新 + 2026」，`PREV/OLDER/OLDEST` 常量滚动（PREV=上期实际开头、OLDER=上期 PREV、OLDEST=上期 OLDER）；四处落位（报告「今日亮点」之前 1 次、content scene1 text+voiceover、公众号与知乎开头各 1 次）、`_press.md` 零命中。新文档日期 12 月 31 日 → 1 月 1 日跨月替换时，注意 `12月31日→1月1日`、`12月30日→12月31日` 的替换顺序，以及 `1231→0101` 这类 MMDD 文件名。
+>
+> ④ **调度侧**：晚于触发时刻 arm 按坑 593 直接跑墙钟（不改 CUTOFF/BASE）；`report..audit` 完成后被生图卡住 12 小时期间，L3 每次都是 `SKIP owned job/child still active`，不要手起第二个 worker；`WAIT_RETRY` 是 worker 正常退出的退避信号，等 180s 节拍即可。
 
 > **🔴 v16.57.0 核心改进（2027-01-02 2026-12 全量月报实跑：聚合口径三件套 / v5 分类器加 helium / 统一词表重跑 9–11 月 / 月报专用审核与 issue_words·封面大字门禁，坑 714-715）**
 >
@@ -3063,6 +3076,13 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.58.0 (2027-01-02) — 1162 期实跑：rainflow 持续 502 不切 prism / operator 授权备用端点后才切换 / kill worker 的正确顺序（坑 722-723）
+
+- 1162 实测：Source A 2220 / B 609 → 队列 442 → 覆盖 valid=442/442 errors=0 → 二次过滤 43 → daily **399**；报告 md 31,033 B / press 6,475 B / PDF 997,216 B；成片 6,839,866 B / 119.88 s / 1920×1080（锚点 89.74 s）；封面 1,686,014 B / 1,727,387 B；审核十项 PASS；**14:23:27 DONE**。
+- 生图：rainflow `/images/generations` 22:34–11:06 连续 502/SSL_ERROR_SYSCALL（175+ 次），`/models` 200 判非额度耗尽 → 不切 prism；operator 11:07 明确授权备用端点 `api.0072027.xyz`（Bearer、`gpt-image-2`、b64_json、size auto）后才写入 prompt/contract 与 `gen_scenes/gen_covers` 端点顺序并重启唯一 worker。
+- **坑 722**：备用端点必须 `Authorization: Bearer <key>`；裸 key 401（`API Key 无效`）、无头 401（`缺少 API Key`）；`size:auto` 也可传 `1536x1152`/`1024x1536`；代理 7897 可用。
+- **坑 723**：kill 活跃 worker 前先停 L3 cron 与 L2 watchdog-loop，按 job owner 精确 pid 终止，确认 l1/l2/job `busy=false` 后再改配置、跑一次 gated tick 起唯一 worker、重新 arm 并重建 L3 cron；期间已 verified 的 stage 不动。
 
 ### v16.57.0 (2027-01-02) — 2026-12 全量月报实跑：v5 分类器 helium + 统一词表重跑 / 月报专用审核 / issue_words·封面大字门禁（坑 714-715）
 

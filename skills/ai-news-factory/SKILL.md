@@ -1,12 +1,22 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.146.0
+version: 3.147.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.146.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.147.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.147.0 核心改进（2027-01-02 1162 期实跑：rainflow 全程 502 的封面/场景图降级 / operator 授权备用端点接入方式 / 元旦跨年祝福与日期替换，坑 722-723）**
+>
+> 1162 期（DATE=2027-01-01，触发 2026-12-31 23:35:00）：daily 399 → 6 场景成片 **6,839,866 B / 119.88 s / 1920×1080**（锚点 89.74 s，ratio 0.749）；封面 **1,686,014 B / 1,727,387 B**；审核清单十项 PASS。五平台草稿：公众号 `100002846` / 知乎 `2122691815174361401` / B站 `4377576` / 抖音 `v0300fg10000dcs98f7og65u8gvt8b1g` / 视频号 `export/UzFfBgAAxKeBAFM-c3vQkszT4DCa_S_CCM_XEoo2ZJQthStsog`。**14:23:27 DONE**。
+>
+> ① **坑 722（生图端点，与 linuxdo-daily v16.58.0 同名坑）**：rainflow `/images/generations` 连续 502 / SSL_ERROR_SYSCALL（约 12.5 小时、175+ 次）而 `/models` 200 → 这是上游生成故障，**不是额度耗尽**，不得自动切 prism，更不能偷偷用未授权第三端点。做法：保留 `report..audit` 已 verified checkpoint、`progress` 记录持续故障与尝试次数、按 180s 节拍继续重试；等 **operator 明确授权**备用端点后，才把它加入 prompt/contract 和 `gen_scenes`/`gen_covers` 的端点顺序：`found.sort` 按 hostname 排序（rainflow 0 → prism 1 → 备用 2），`gen_scenes` 在 rainflow/prism 都失败后 `if not ok and fallback: call(fallback[0], ...)`，`gen_covers` 在 rainflow 失败（或 quota 后 prism 也失败）再试 fallback。备用端点用 OpenAI Images 兼容：`Authorization: Bearer <key>`（必须带 Bearer 前缀）、`response_format: b64_json`、`size: auto`，走代理 7897 可用；凭据只放 settings env（`GEN_IMG_API_URL_005/KEY_005/MODEL_005`）。
+>
+> ② **坑 723（operator 要求 kill 活跃 worker 时的正确顺序）**：先停 L3 巡检 cron 与 L2 watchdog-loop（否则下一节拍会立刻重生 worker，本期 11:18 重生过一次），再按 `jobs.lock.owner.json` 的 owner/child 精确 pid 终止；确认 `status` 中 l1/l2/job 均 `busy=false`；然后才改 prompt/contract/生成脚本，跑一次 gated tick 拉起唯一 worker，重新 `_arm_*.sh --wait-only` 并重建 L3 durable cron。已 verified 的 stage 不动，不重抓不重传。
+>
+> ③ **元旦跨年祝福与日期替换**：元旦期门禁为「元旦 + 2027」，四处落位口径不变；派生跨月时替换顺序 `12月31日→1月1日`、`12月30日→12月31日`，MMDD 文件名 `1231→0101`。
 
 > **🔴 v3.146.0 核心改进（2027-01-02 2026-12 月报实跑：mengmaai 生图端点 / capture 相对路径崩溃 / 月报合集三平台错选 / 视频号 1161 dialog 流程 / 字幕超宽缩字号 / 公众号 body 重试，坑 716-721）**
 >
@@ -9112,6 +9122,14 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.147.0 (2027-01-02) — 1162 期实跑：rainflow 502 降级（授权后） / kill worker 顺序 / 元旦跨年祝福（坑 722-723）
+
+**实测数据（DATE=2027-01-01，触发 2026-12-31 23:35:00，epoch 1798731300，晚跑）**
+- daily 399；报告 md 31,033 B / press 6,475 B / PDF 997,216 B；6 场景成片 6,839,866 B / 119.88 s / 1920×1080（锚点 89.74 s，ratio 0.749）；封面 1,686,014 B / 1,727,387 B；审核十项 PASS。五平台草稿：公众号 100002846 / 知乎 2122691815174361401 / B站 4377576 / 抖音 v0300fg10000dcs98f7og65u8gvt8b1g / 视频号 export/UzFfBgAAxKeBAFM-c3vQkszT4DCa_S_CCM_XEoo2ZJQthStsog。14:23:27 DONE。
+- **坑 722（生图端点）**：rainflow 连续 502/SSL 12.5h、175+ 次，`/models` 200 → 非额度耗尽，不切 prism；operator 授权后才接入备用端点（Bearer、b64_json、size auto；`size` 也可指定 1536x1152 / 1024x1536）。
+- **坑 723（kill 活跃 worker）**：先停 L3 cron + L2 watchdog，再精确 pid 终止，确认三 lease `busy=false`，改配置后 gated tick 起唯一 worker，重新 arm + 建 L3 cron。
+- 元旦祝福门禁「元旦 + 2027」；跨月替换 `12月31日→1月1日`、`1231→0101`。
 
 ### v3.146.0 (2027-01-02) — 2026-12 月报实跑：mengmaai 生图端点 / capture 相对路径崩溃 / 月报合集三平台 / 视频号 1161 dialog / 字幕超宽 / 公众号 body 重试（坑 716-721）
 
