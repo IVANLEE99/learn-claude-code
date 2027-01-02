@@ -1,12 +1,22 @@
 ---
 name: linuxdo-daily
 description: linux.do AI日报/周报/月报自动生成。多 Agent 协作：Crawler 抓取双数据源 → Topic Merger 合并主题 → Trend Analyzer 生成趋势 → Writer 输出日报/周报/月报 → Press Writer 生成新闻稿 → PDF Builder 生成 PDF。触发词：日报、周报、月报、linuxdo日报、AI日报、AI周报、AI月报、技术日报、weekly、monthly、过滤后全部抓取完
-version: 16.56.0
+version: 16.57.0
 ---
 
-# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.56.0）
+# linuxdo-daily — AI 技术日报生成 Skill（多 Agent 架构，v16.57.0）
 
 从 linux.do 自动抓取 AI 相关帖子，通过 6 个专用 Agent 协作生成每日技术日报，并支持周报与月报模式。
+
+> **🔴 v16.57.0 核心改进（2027-01-02 2026-12 全量月报实跑：聚合口径三件套 / v5 分类器加 helium / 统一词表重跑 9–11 月 / 月报专用审核与 issue_words·封面大字门禁，坑 714-715）**
+>
+> 2026-12 月报：31/31 天覆盖；日报之和 **13,635** → 跨日去重 **13,596** → 月度过滤 **42** → 有效 **13,554**（周度 3,111 / 3,143 / 3,322 / 2,796 / 1,182，相加 = 13,554；日均 437.2）；峰值 12-15（557）。报告 md 36,022 B / press 7,286 B / PDF 1,131,678 B（Chrome headless）。成片 **9,142,722 B / 180.859 s / 1920×1080**（9 场景、960 字、锚点 `model_capacity_full` 第 7 场，文本比 0.7594、音频比 0.7419、64 条字幕）；审核 `audit_script_1231m.py` **RESULT: OK**。五平台草稿：公众号 `100002835` / 知乎 `2122646991029262109` / B站 `4376726` / 抖音 `v0300fg10000dcs6hnfog65ude0kilbg` / 视频号 `export/UzFfBgAAxKSBJBJ4T1fQkszT4DCafzPeRpZKypag0ApeZSEHsQ`。
+>
+> ① **坑 714（月报聚合与分类口径）**：月报 aggregator 从上一期 `aggregate_monthly.py` 复制后，`MONTH` / `REPORT_MONTH` 默认字面量可能还是旧月（11 月那份默认仍是 2026-10）——派生第一步就改成当月并 `grep` 全部 `2026-` 日期。月度过滤词表要与日报当前版统一（v16.18：追加 焚诀/虚拟卡/不弹kyc 等）；口径一变就用同一脚本重跑 9/10/11 月供环比。本期分类器 **v5 = v4 + Google 组 `helium` / `氦`**（12 月 Google 组 1,673 → 1,698；9–11 月无变化），重跑 9/10/11 月 = **11,685 / 11,424 / 12,935**（与正式月报 v4 的 27–40 帖差异来自过滤词表扩充，写进「数据来源说明」三段披露）。周度仍按「帖子首次出现日」归周，**五周相加必须 == 有效数**（本期 13,554）；`excluded_ids` 42 条逐 ID 落盘可复算。
+>
+> ② **坑 715（月报审核门禁）**：月报的机器判据是 `news-pipeline/monthly/{YYYY-MM}/scripts/audit_script_<issue>m.py`（RESULT: OK）+ 人工 `review-checklist.md`；`templates/check-derived-content.py` 的 `--date` 只接受 `YYYY-MM-DD`（传 `2026-12` 直接 `ValueError`），传 `2026-12-31` 也会因月报命名（`image-prompts-2026-12.json` / 缺 `script-2026-12-31.md` / `voiceover` 的 `voice` 字段）误报，**不要拿它当月报门禁**。月报 audit 两条容易漏：`issue_words` 覆盖检查只看 `platform.wechat.title + description`——**digest 必须 ≤120 字且塞全所有 issue_words**（本期 `Sonnet 5.6` / `DeepSeek-V4.1-Flash-1214` / `Skydive` 一开始漏了）；`cover_text.line1` **必须逐字是 Hook 子串**（Hook 写 `GPT-6.3 Astra 反攻` 时封面不能写 `GPT-6.3 反攻`），line2 必须在 B站标题里。改 cover_text 后要重跑 `gen_publish` + `gen_covers` + audit。
+>
+> ③ **2026-12 其他实测**：视频链由 `ai-news-factory` 完成（9 场景 / 960 字 / `model_capacity_full` 锚点）；五平台全部草稿。B站合集被派生脚本误选日更「今日羊报 AI」→ `bili_fix_collection` 改回「羊报AI月报」；抖音/视频号合集也在草稿内改选/补选。视频端问题（mengmaai 生图端点、capture 相对路径崩溃、三平台合集、视频号 1161 dialog 流程、字幕超宽、公众号 body 重试）见 ai-news-factory v3.146.0 坑 716-721。
 
 > **🔴 v16.56.0 核心改进（2026-12-31 1161 期实跑：登录恢复受 live lease 约束 / protocol subtype success 不代表 worker 成功 / manual_hold 事实要与规范分开记录；坑 709 增补）**
 >
@@ -2849,6 +2859,7 @@ print(f'月报数据聚合: {month} 覆盖 {len(covered_days)}/{total_days} 天,
    ③ TOP10 排序说明（views 区分度、候选条数、剔除规则、社区热度为何单列）。缺一段即视为证据不完整。
 9. **交付前自检四条**：周度相加 == 有效数；主题分布相加 == 有效数；趋势里的每个帖数能在
    `data/monthly/{YYYY-MM}_topics.json` 找到；TOP10 每条都能在 `top_posts` 里按 id 命中。
+10. **月报口径与审核（坑 714-715）**：派生 `aggregate_monthly.py` 后先改 `MONTH`/`REPORT_MONTH` 旧月字面量；月度过滤词表对齐日报当前版（v16.18）；分类器若升级（如 v5 加 `helium`/`氦`）必须同脚本重跑 9/10/11 月并列出产物文件与差异。月报机器判据是 `audit_script_<issue>m.py`（不是 `check-derived-content.py`，其 `--date` 不接受 `YYYY-MM`）；audit 要求 `issue_words` 全进公众号 digest（≤120 字）、`cover_text.line1` 逐字是 Hook 子串。
 
 ### 月报 Markdown 模板（Writer Agent 专用）
 
@@ -3052,6 +3063,14 @@ pkill -f "mcp-chrome" 2>/dev/null; sleep 2
 ---
 
 ## 更新日志
+
+### v16.57.0 (2027-01-02) — 2026-12 全量月报实跑：v5 分类器 helium + 统一词表重跑 / 月报专用审核 / issue_words·封面大字门禁（坑 714-715）
+
+- 2026-12 实测：31/31 天；日报之和 **13,635** → 跨日去重 **13,596** → 月度过滤 **42** → 有效 **13,554**（周度 3,111/3,143/3,322/2,796/1,182，相加=13,554；峰值 12-15 557）。v5（v4+Google `helium`/`氦`）重跑 9/10/11 月 = 11,685 / 11,424 / 12,935；与正式月报 v4 的 27–40 帖差异为 v16.18 过滤词表扩充所致；`data/monthly/2026-{09,10,11}_topics_v5.json` 落盘。
+- 报告 md 36,022 B / press 7,286 B / PDF 1,131,678 B；成片 9,142,722 B / 180.859 s / 1920×1080（9 场景/960 字/锚点 `model_capacity_full` 第 7 场，文本 0.7594、音频 0.7419、64 条字幕）；审核 `audit_script_1231m.py` RESULT: OK。五平台草稿：公众号 `100002835` / 知乎 `2122646991029262109` / B站 `4376726` / 抖音 `v0300fg10000dcs6hnfog65ude0kilbg` / 视频号 `export/UzFfBgAAxKSBJBJ4T1fQkszT4DCafzPeRpZKypag0ApeZSEHsQ`。
+- **坑 714（月报聚合口径）**：派生后 `MONTH`/`REPORT_MONTH` 默认值仍可能是旧月；月度过滤词表与日报 v16.18 对齐；v5 分类器加 `helium`/`氦` 并重跑对比月（9/10/11）；周度按首次出现归周且五周相加==有效数；`excluded_ids` 可逐 ID 复算。
+- **坑 715（月报审核）**：`check-derived-content.py --date` 只接受 `YYYY-MM-DD`，不适用于月报目录（`--date 2026-12` ValueError；传 `2026-12-31` 又因命名/`voice` 字段误报）；月报用 `audit_script_<issue>m.py` + `review-checklist.md`。audit 要求 `issue_words` 全进公众号 digest（≤120 字），`cover_text.line1` 逐字是 Hook 子串、line2 在 B站标题。
+- 视频链问题（mengmaai 生图端点 / capture 相对路径崩溃 / 三平台合集错选 / 视频号 1161 dialog 流程 / 字幕超宽缩字号 / 公众号 body 重试）见 ai-news-factory v3.146.0 坑 716-721。
 
 ### v16.56.0 (2026-12-31) — 1161 期实跑：live lease 下只 SKIP / request_timeout 不能看 subtype 判成功 / manual_hold 规范与实况分开（坑 709 增补、713）
 

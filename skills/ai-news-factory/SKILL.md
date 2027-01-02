@@ -1,12 +1,30 @@
 ---
 name: ai-news-factory
 description: AI News Factory - 从日报/周报/月报 Markdown 自动生成短视频+图文的完整 Pipeline。触发词: "AI日报", "AI周报", "AI月报", "新闻工厂", "news factory", "日报视频", "周报视频", "月报视频", "AI news video", "知乎文章", "知乎发文章"
-version: 3.145.0
+version: 3.146.0
 ---
 
-# AI News Factory — 日报/周报/月报短视频自动生成 v3.145.0
+# AI News Factory — 日报/周报/月报短视频自动生成 v3.146.0
 
 将 AI 日报/周报/月报 Markdown 自动转化为 B站风格短视频 + 多平台发布内容，完整 Pipeline：报告 → 去重/选材 → 事件切分 → 视频脚本 → 分镜 → 图片 → TTS → 字幕 → 视频合成 → 封面 → 多平台发布信息 → 公众号图文 → 多平台上传。支持三种模式：日报（单日去重）、周报（7天聚合）、月报（消费 linuxdo-daily v13 已聚合的月报 md，趋势级选材）。
+
+> **🔴 v3.146.0 核心改进（2027-01-02 2026-12 月报实跑：mengmaai 生图端点 / capture 相对路径崩溃 / 月报合集三平台错选 / 视频号 1161 dialog 流程 / 字幕超宽缩字号 / 公众号 body 重试，坑 716-721）**
+>
+> 2026-12 月报（`news-pipeline/monthly/2026-12/`）：9 场景成片 **9,142,722 B / 180.859 s / 1920×1080**（960 字、锚点 `model_capacity_full` 第 7 场，文本 0.7594 / 音频 0.7419、64 条字幕），封面 853,872 B / 736,272 B，审核 `audit_script_1231m.py` RESULT: OK。五平台草稿：公众号 `100002835` / 知乎 `2122646991029262109` / B站 `4376726` / 抖音 `v0300fg10000dcs6hnfog65ude0kilbg` / 视频号 `export/UzFfBgAAxKSBJBJ4T1fQkszT4DCafzPeRpZKypag0ApeZSEHsQ`（合集分别校正/补选为「羊报AI月报」）。
+>
+> ① **坑 716（生图端点，用户指定 mengmaai）**：rainflow 502 / prism 502 / elysiver 403 / sorenna TLS 超时同时不可用时，用用户给的 `https://mengmaai.pro/v1/images/generations`：`model=gpt-image-2.6-flare`，`Authorization` 头逐字用用户给的串（不要加 `Bearer`），必须带浏览器 `User-Agent`（否则 Cloudflare 1010），**直连不走 7897**；响应是 `data[0].url`（带 UA 下载，无 b64）；**5 次/分钟**滑窗节流（9 场景 + 2 封面背景约 10 分钟）。`api_url()` 对裸域名要补 `/v1/images/generations`、`/v1` 与 `/studio/v1` 只补 `/images/generations`（否则 200 返回 2074B HTML 被当 non-json）。502 降级条件要对**任一次** attempt 记录（本期 bug：第二次 attempt 的 TLS timeout 覆盖了第一次 502 → prism 从未被尝试）。
+>
+> ② **坑 717（cover_sha256 相对路径崩在 capture 最后一步）**：`pub['cover']['horizontal']` 是相对期目录的 `horizontal-4-3.png`；`sha_file(pub['cover']['horizontal'])` 按 cwd 打开 → `FileNotFoundError`，发生在 upload 已成功、capture 断言已过之后（B站 / 抖音 / 视频号 / 知乎四个 capture 都中招）。修法：`os.path.abspath(f"{D}/…")`（或 `os.path.join(ROOT, …)`）。**崩溃后不要重跑上传脚本**（会生成第二份草稿，复刻 11 月 B站 4193923 重复）——写 capture-only 只读脚本补证据：B站重开 `draftId` 页读回；抖音同标签「继续编辑」回读后再暂存；视频号用 `get_draft_list` 拿 objectId 写 upload-note + capture；知乎跑 `capture` 子步。
+>
+> ③ **坑 718（月报合集/专辑：三平台都会沿用日更或漏选）**：① B站 `bili_upload_<issue>m.py` 从日更模板派生的 `collection` 仍是字面量「今日羊报 AI」→ 月报选错日更合集；改为读 `pub['platform']['bilibili'].get('collection')`，并在已存草稿上用「加入合集」下拉的 `.season-enter` → `.season-item-title` 精确文本「羊报AI月报」→ `span.submit-draft` → 重开回读 `.season-enter-text-name` 修正；② 抖音合集候选正则 `/^「?今日羊报/` 只能匹配日更，改成 `^「?羊报AI月报`，否则 `collection=None`；手动修正在 `.select-collection-nkL6sA` 下拉选「羊报AI月报」→ 暂存 → 重新进入回读；③ 视频号 1161 版 upload 按 `pit 599` 跳过 album（日更 `publish.channels` 没有 collection 字段），月报 `publish.channels` 有 `collection` 时必须调用 `fix_channels_album`（`.post-album-display` → 选项含「羊报AI月报 共5个内容」→ 保存草稿 → 回读 album）。
+>
+> ④ **坑 719（视频号垂直封面与 4:3 分享卡的弹窗流程以 1161 版为准）**：11 月月报派生版仍用 `.edit-cover-dialog-container` + 「设置封面」按钮流，在 12 月 UI 上直接挂 `AssertionError: vertical cover missing: {'w':1920,'h':1080,'cls':'vertical-img-size cover-img-horizontal-center'}`。1161 版的 dialog-scoped 流程（`.weui-desktop-dialog` 标题精确匹配「编辑个人主页卡片」→ 对话框内 `input[type=file]` → 可选「裁剪封面图」点「确定」→ 等「预览图生成中」清零 → 只点一次「确认」→ 回读 `.vertical-img-wrap .vertical-img-size img` = 810×1080 或 540×720）成功；4:3 分享卡同理用 1161 `channels_horizon` 的「编辑分享卡片」+「裁剪封面图」+ 一次确认，回读 720×540。`.opr-item` 编辑按钮用 `textContent` + MouseEvent dispatch（pit 711）。
+>
+> ⑤ **坑 720（渲染字幕超宽）**：1920 画布 64px 字号单行宽度会超（本期锚点句含 `Selected model is at capacity`，实测 2657px），PIL overlay 后左右被裁；`render_caption` 要循环缩小字号直到 `tw + 2*px <= 1920 - 40`（下限 36–40），改完必须重渲染并抽帧复检 Hook 段与锚点段。
+>
+> ⑥ **坑 721（公众号 body 步骤首跑 bodyLen=0）**：首跑 `wechat_upload body` 粘贴后回读 `bodyLen: 0`、`body paste failed bodyLen=0`；编辑器还在，**原地重跑一次 `body` 步骤**即成功（2138 → 保存后 2015），不要重开草稿/重跑 `open`。同类「编辑器仍在、断言只是读到 0」先重试同一步一次再排查。
+>
+> ⑦ **2026-12 其他实测**：`check-derived-content.py` 的 `--date` 只接受 `YYYY-MM-DD`，月报 `--date 2026-12` 直接 `ValueError`；月报机器判据改用 `audit_script_<issue>m.py`（RESULT: OK）——见 linuxdo-daily v16.57.0 坑 715。月报审核 issue_words 必须全进公众号 digest（≤120 字），`cover_text.line1` 必须是 Hook 逐字子串。
 
 > **🔴 v3.144.0 核心改进（2026-12-30 1160 期：视频号草稿 1 小时内消失 + 4:3 卡线 cards[0] 误改旧期 / 逐脚本前台运行 / B站 tags 门禁实跑生效，坑 709-712）**
 >
@@ -9094,6 +9112,22 @@ coll_ok = bool(coll) and '今日羊报' in coll and '未添加' not in coll
 **How to apply:** 公众号 verify 后补两件时：①标题文本匹配（不用 appmsgid）；②列表页从首页标签页内进+点「草稿箱」tab；③发表记录看首页「近期发表」区块首条。任何「找不到草稿/看不到发表」先怀疑入口，别急着重跑 save。
 
 ## 更新日志
+
+### v3.146.0 (2027-01-02) — 2026-12 月报实跑：mengmaai 生图端点 / capture 相对路径崩溃 / 月报合集三平台 / 视频号 1161 dialog / 字幕超宽 / 公众号 body 重试（坑 716-721）
+
+**实测数据（2026-12 月报，`news-pipeline/monthly/2026-12/`）**
+- 9 场景成片 **9,142,722 B / 180.859 s / 1920×1080**（960 字、锚点 `model_capacity_full` 第 7 场，文本 0.7594 / 音频 0.7419、64 条字幕）；封面 853,872 B / 736,272 B；审核 `audit_script_1231m.py` RESULT: OK
+- 五平台草稿：公众号 `100002835` / 知乎 `2122646991029262109` / B站 `4376726` / 抖音 `v0300fg10000dcs6hnfog65ude0kilbg` / 视频号 `export/UzFfBgAAxKSBJBJ4T1fQkszT4DCafzPeRpZKypag0ApeZSEHsQ`
+- 图片端点：rainflow 502 / prism 502 / elysiver 403 / sorenna TLS 超时 → 按用户指令改用 `mengmaai.pro` `gpt-image-2.6-flare`（5 次/分钟），9 场景 + 2 封面背景
+
+**新坑（v3.146.0）**
+- **坑 716**：mengmaai 用法（Authorization 用户串 / 浏览器 UA / 直连不走 7897 / URL 回传 / 5 次每分钟）；`api_url` 裸域名要补 `/v1`；502 降级判断要记录任一次 attempt（不是最后一次）。
+- **坑 717**：`cover_sha256` 相对路径在 capture 最后一步 `FileNotFoundError`；修复用绝对路径；崩溃后不重传，写 capture-only 只读脚本补证据。
+- **坑 718**：月报合集/专辑——B站默认日更字面量「今日羊报 AI」须改读 publish.collection 并已存草稿内修正；抖音候选正则须 `羊报AI月报`；视频号 1161 upload 跳 album，月报有 collection 时必须 fix_channels_album。
+- **坑 719**：视频号垂直封面/4:3 分享卡以 1161 dialog-scoped 流程为准（`.weui-desktop-dialog` 标题匹配「编辑个人主页卡片」/「编辑分享卡片」→ 裁剪封面图确定 → 预览图生成中清零 → 确认一次）；11 月派生版旧 `.edit-cover-dialog-container` 流在 12 月 UI 上挂垂直封面断言。
+- **坑 720**：1920 画布字幕超宽（含英文引文锚点句 2657px）→ render_caption 循环缩字号到 `tw + 2*px <= 1880`。
+- **坑 721**：公众号 body 首跑 `bodyLen=0`，原地重跑一次 body 步骤成功（不要重开草稿）。
+- 附：`check-derived-content.py --date` 不适用于 `YYYY-MM` 月报（ValueError），月报用 `audit_script_<issue>m.py` + `review-checklist.md`。
 
 ### v3.145.0 (2026-12-31) — 1161 期实跑：live lease 下只 SKIP / request_timeout 不能看 subtype 判成功 / manual_hold 规范与实况分开（坑 709 增补、713）
 
